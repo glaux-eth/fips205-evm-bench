@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Differential verification result",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "group", "profile", "transport", "supported", "valid", "expected_supported", "expected_valid", "match"],
+  "properties": {
+    "id": {"type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"},
+    "group": {"enum": ["pure-empty", "pure-context", "domain-negatives", "malformed"]},
+    "profile": {"enum": ["python", "prague", "osaka"]},
+    "transport": {"enum": ["GlauxPure", "ArcIPQ", "Draft8538Raw"]},
+    "supported": {"type": "boolean"},
+    "valid": {"type": "boolean"},
+    "expected_supported": {"type": "boolean"},
+    "expected_valid": {"type": "boolean"},
+    "match": {"type": "boolean"}
+  }
+}

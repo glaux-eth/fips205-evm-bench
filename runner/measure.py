@@ -1,0 +1,201 @@
+"""Measure verifier calldata, and apply EIP-7623 to a standalone transaction envelope."""
+
+import argparse
+import csv
+import json
+from dataclasses import dataclass
+from hashlib import sha256
+from pathlib import Path
+
+from corpus_io import REPORTS, corpus_vectors, decode, verify_inventory
+from model_8538 import arc_tariff
+
+TRANSPORTS = ("GlauxPure", "ArcIPQ", "Draft8538Raw")
+PURE_SELECTOR = bytes.fromhex("3187b2d4")
+ARC_SELECTOR = bytes.fromhex("bf4db8ba")
+
+
+def word(value):
+    return value.to_bytes(32, "big")
+
+
+def encode_abi(selector, parts):
+    """Encode an all-dynamic Solidity tuple of bytes arguments."""
+    head, tail = [], bytearray()
+    for part in parts:
+        head.append(word(32 * len(parts) + len(tail)))
+        tail.extend(word(len(part)) + part + bytes(-len(part) % 32))
+    return selector + b"".join(head) + tail
+
+
+def payloads(row):
+    pk, ctx, m, sig = decode(row)
+    return {
+        "GlauxPure": encode_abi(PURE_SELECTOR, (pk, ctx, m, sig)),
+        "ArcIPQ": b"" if ctx else encode_abi(ARC_SELECTOR, (pk, m, sig)),
+        "Draft8538Raw": pk + sig + m if not ctx and len(pk) == 32 and len(sig) == 7856 else b"",
+    }
+
+
+def transaction_gas(data, exec_net):
+    """Return calldata tokens, standard cost, floor, and effective cost."""
+    zeros = data.count(0)
+    tokens = zeros + 4 * (len(data) - zeros)
+    standard = 21_000 + 4 * tokens + exec_net
+    floor = 21_000 + 10 * tokens
+    return tokens, standard, floor, max(standard, floor)
+
+
+@dataclass(frozen=True)
+class Sample:
+    supported: bool
+    valid: bool
+    size: int
+    execution: int
+    digest: str
+
+
+def load_measurements(path, vectors):
+    expected = {(row["id"], kind): data for _, row in vectors for kind, data in payloads(row).items()}
+    measured = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        fields = line.strip().split()
+        if not fields or fields[0] != "BENCH":
+            continue
+        _, name, kind, supported, valid, size, gas, digest = fields
+        key = (name, kind)
+        if key in measured or key not in expected or supported not in ("0", "1") or valid not in ("0", "1"):
+            raise ValueError(f"{path}: invalid or duplicate measurement {key}")
+        sample = Sample(supported == "1", valid == "1", int(size), int(gas), digest)
+        data = expected[key]
+        if (sample.size != len(data) or sample.digest != "0x" + sha256(data).hexdigest()
+                or sample.execution < 0 or bool(sample.execution) != bool(data)):
+            raise ValueError(f"{path}: measurement disagrees with encoded calldata for {key}")
+        measured[key] = sample
+    if missing := expected.keys() - measured.keys():
+        raise ValueError(f"{path}: missing {len(missing)} samples, including {min(missing)}")
+    return measured
+
+
+def log_arguments(parser):
+    parser.add_argument("--prague-log", type=Path, help="forge test -vv output for Prague")
+    parser.add_argument("--osaka-log", type=Path, help="forge test -vv output for Osaka")
+
+
+def executed_fork(path):
+    """Return the single hardfork reported by `ForkProbeTest`, which detects it at runtime."""
+    forks = {
+        fields[1] for fields in (line.split() for line in path.read_text(encoding="utf-8").splitlines())
+        if len(fields) == 2 and fields[0] == "FORK"
+    }
+    if len(forks) != 1:
+        raise ValueError(f"{path}: expected one executed-fork report, found {sorted(forks)}")
+    return forks.pop()
+
+
+def profiles(args, vectors):
+    logs = {}
+    for profile, path in (("prague", args.prague_log), ("osaka", args.osaka_log)):
+        if path is None:
+            continue
+        if (fork := executed_fork(path)) != profile:
+            raise ValueError(f"{path}: Foundry executed {fork}, not {profile}")
+        logs[profile] = load_measurements(path, vectors)
+    return logs
+
+
+def gas_rows(vectors, logs):
+    for profile, samples in (("python", {}), *logs.items()):
+        for group, row in vectors:
+            for transport, data in payloads(row).items():
+                sample = samples.get((row["id"], transport))
+                observed_execution = sample.execution if sample and data else None
+                if transport == "ArcIPQ" and data:
+                    exec_net = arc_tariff(len(decode(row)[2]))
+                    basis = "zero6-tariff"
+                    if observed_execution is not None and not exec_net <= observed_execution < exec_net + 12_000:
+                        raise ValueError(f"Arc simulator outside calibrated range for {row['id']}")
+                elif transport == "GlauxPure" and observed_execution is not None:
+                    exec_net, basis = observed_execution, "solidity-execution"
+                else:
+                    exec_net, basis = None, ""
+                if data:
+                    tokens, standard, floor, total = transaction_gas(data, exec_net or 0)
+                    if exec_net is None:
+                        standard = total = None
+                else:
+                    tokens = standard = floor = total = None
+                zero = data.count(0)
+                yield dict(
+                    id=row["id"], group=group, profile=profile, transport=transport,
+                    calldata_bytes=len(data), zero_bytes=zero, nonzero_bytes=len(data) - zero,
+                    calldata_tokens=tokens, observed_execution_gas=observed_execution,
+                    exec_net=exec_net, execution_basis=basis,
+                    standard_gas=standard, floor_gas=floor, transaction_gas=total,
+                )
+
+
+def write_summary(rows, logs):
+    conformance = REPORTS / "conformance.jsonl"
+    results = [json.loads(line) for line in conformance.read_text().splitlines()]
+    used_profiles = ", ".join(logs) or "none"
+    output = [
+        "# Benchmark reproduction",
+        "",
+        f"Conformance comparisons: {len(results)}. Unexplained disagreements: {sum(not row['match'] for row in results)}.",
+        f"Foundry execution profiles included: {used_profiles}. Python oracle and transport models included.",
+        "",
+        "Representative calldata and gas for the `openssl-message-32` fixture.",
+        "",
+        "| Profile | Transport | Bytes | Local execution gas | Gas used for estimate | EIP-7623 floor | Estimated transaction gas |",
+        "| --- | --- | ---: | ---: | ---: | ---: | ---: |",
+    ]
+
+    def display(value):
+        return "—" if value is None else f"{value:,}"
+
+    for row in rows:
+        if row["id"] == "openssl-message-32":
+            cells = map(display, (row["calldata_bytes"], row["observed_execution_gas"], row["exec_net"],
+                                  row["floor_gas"], row["transaction_gas"]))
+            output.append(f"| {row['profile']} | {row['transport']} | " + " | ".join(cells) + " |")
+
+    output.extend((
+        "",
+        "Local execution gas is measured inside the verifier's STATICCALL frame. "
+        "The outer call, its calldata construction, and transaction intrinsic gas are excluded. "
+        "The static calls accrue no storage refunds.",
+        "",
+        "Arc estimates use the published Zero6 tariff over message bytes. The local Arc fixture simulation "
+        "includes fixture lookup and approximates the tariff with a gas-burning loop. No live Arc node was run.",
+        "",
+        "The draft column shows local Solidity simulation gas. Native draft execution pricing is open, "
+        "so only the standalone calldata floor is available for that transaction.",
+        "",
+        "The EIP-7623 estimate takes the greater of standard gas and the calldata floor. "
+        "This applies to a standalone Ethereum-format transaction with the transport payload as calldata.",
+        "",
+        "Run `make reproduce` to recreate these reports.",
+    ))
+    (REPORTS / "reproduction.md").write_text("\n".join(output) + "\n", encoding="utf-8")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    log_arguments(parser)
+    args = parser.parse_args()
+    verify_inventory()
+    vectors = list(corpus_vectors())
+    logs = profiles(args, vectors)
+    rows = list(gas_rows(vectors, logs))
+    REPORTS.mkdir(exist_ok=True)
+    with (REPORTS / "gas.csv").open("w", newline="", encoding="utf-8") as file:
+        writer = csv.DictWriter(file, fieldnames=rows[0].keys(), lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+    write_summary(rows, logs)
+    print(f"Wrote {len(rows)} gas rows")
+
+
+if __name__ == "__main__":
+    main()

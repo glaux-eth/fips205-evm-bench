@@ -1,0 +1,43 @@
+# FIPS 205 EVM benchmark kit
+
+This kit compares three EVM transports for verifying FIPS 205 `SLH-DSA-SHA2-128s` signatures. It checks each transport against a shared corpus and accounts for the calldata bytes and execution gas of each verification path. The contracts are unaudited and intended for benchmarking and conformance testing. [FIPS 205 standard](https://doi.org/10.6028/NIST.FIPS.205)
+
+| Transport | Input on the wire | FIPS 205 context | Bytes for a 32-byte message | Execution gas basis |
+| --- | --- | --- | ---: | --- |
+| `GlauxPure` | `verifyPure(pk, ctx, m, sig)` | 0–255 bytes | 8,196 | Foundry measurement of the pinned Solidity verifier, which uses the SHA-256 precompile at `0x02` |
+| `ArcIPQ` | `verifySlhDsaSha2128s(pk, m, sig)` | Empty | 8,132 | Zero6 tariff of `230,000 + 6 × ceil(len(m) / 32)`, equal to `230,006` for a 32-byte message |
+| `Draft8538Raw` | `pk || sig || m` | Empty | 7,920 | Local Solidity simulation. The draft leaves the native base tariff open. |
+
+The table uses a 32-byte public key, a 7,856-byte signature, and an empty context for all three transports. The counts apply to the verifier inputs, excluding any outer adapter wrapper. The raw input has no selector, padding, or length words and returns a 32-byte word containing `1` or `0`. The pinned EIP-8538 draft, previously numbered 8800, proposes `0x14` for SHA2-128s and `0x15` for SHA2-192s. The adapter takes a configurable target for local simulation. [Arc precompile source](https://github.com/circlefin/arc-node/blob/69280c041718ae59a638fb4dd5744e70a12cf5b0/crates/pq-precompile/src/lib.rs) · [EIP-8538 proposal](https://github.com/ethereum/EIPs/pull/12812/files)
+
+## Circle Arc adapter and module
+
+The earlier proof of concept called Arc with the four-argument Solidity ABI and required a nonempty context. Arc's precompile at `0x1800000000000000000000000000000000000004` accepts three arguments and verifies Pure signatures with an empty context. `ArcDualPathSlhVerifier` keeps the four-argument interface for callers. It forwards empty-context verification to Arc after checking that the native target accepts a known signature and rejects the same signature with a flipped message bit. Nonempty contexts and native calls without a usable answer go to the Solidity fallback with the original inputs. The probe checks those two verdicts and the response format. [Arc precompile source](https://github.com/circlefin/arc-node/blob/69280c041718ae59a638fb4dd5744e70a12cf5b0/crates/pq-precompile/src/lib.rs)
+
+`ArcSlhPqModule` v2 binds approvals to the chain ID, account, module deployment, and action fields in a 32-byte digest. Signers use an empty FIPS 205 context for transfers and ERC-1271 approvals, so both verifier paths receive the same signed digest. `SIGNER_SET_HASH` is immutable and independent of `GlauxAccount`'s `PQ_ROOT_SLOT`. Reserve rotation through `pqCert` requires a separate `pqSetModule` update to change the module's signers.
+
+## Reproduce
+
+Use Python 3.10 or later, Foundry 1.7.1, and Solidity 0.8.28. Run `forge build --use 0.8.28` once if the compiler is missing locally. OpenSSL 3.5 or later is required to regenerate the signed fixtures. The checked-in corpus and Python verifier support running against the existing signatures on systems with older OpenSSL. [OpenSSL SLH-DSA support](https://docs.openssl.org/master/man7/EVP_SIGNATURE-SLH-DSA/)
+
+```sh
+make reproduce
+```
+
+The entry point verifies the corpus inventory, runs the Foundry and Python checks, and writes these reports. By default it re-signs and compares fixtures only when OpenSSL supports SLH-DSA, and prints `SKIPPED` otherwise. Use `make reproduce REGENERATE=1` to require regeneration, or `make reproduce REGENERATE=0` to check the checked-in corpus without re-signing fixtures. `ForkProbeTest` detects the executed hardfork at runtime from CLZ (EIP-7939) and the MODEXP length bound (EIP-7823). The runners reject a Prague or Osaka log whose detected fork differs from its profile.
+
+| Report | Contents |
+| --- | --- |
+| `reports/conformance.jsonl` | Vector verdicts and transport support, with zero unexplained disagreements required |
+| `reports/gas.csv` | Calldata size and composition, execution gas where available, and EIP-7623 costs |
+| `reports/reproduction.md` | Reproduction details and the sources of the gas results |
+
+The corpus combines NIST ACVP verification samples, deterministic OpenSSL signatures, and malformed inputs. The empty-context corpus includes empty-context projections of the NIST Pure group. The context corpus retains each original nonempty-context case. It covers Pure signing with empty and nonempty contexts, internal and prehash domain mismatches, and the module's v2 action digests. The signing material published with the sample vectors is for testing only. The module fixture uses a deterministic account and deployment address so both action digests can be reproduced off-chain. [Corpus inventory](corpus/SHA256SUMS) · [Upstream pins](pins.lock.json)
+
+## Interpreting the results
+
+Foundry executes the Solidity verifier and the local Arc and draft simulations. The Arc simulation uses Solidity-verified fixtures and charges a local approximation of the published Zero6 tariff. The Python model calculates that tariff exactly. The draft simulation uses Solidity verification behind a raw ABI. These results cover the pinned source, local simulation, and accounting model. Live execution on an `arc-node` binary and a native Ethereum draft implementation remain outside the benchmark.
+
+For standalone transaction estimates, the EIP-7623 floor uses `T = zero_bytes + 4 × nonzero_bytes` and takes `max(21,000 + 4 × T + net_execution_gas, 21,000 + 10 × T)`. A verifier called from another contract contributes execution gas to that transaction. The floor applies to the transaction's full calldata. [EIP-7623](https://eips.ethereum.org/EIPS/eip-7623)
+
+[License](LICENSE) · [Notices](NOTICE) · [Security reporting](SECURITY.md)

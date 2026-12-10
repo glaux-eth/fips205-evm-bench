@@ -1,0 +1,7 @@
+/out/
+/out-osaka/
+/cache/
+/.venv/
+__pycache__/
+*.pyc
+.DS_Store

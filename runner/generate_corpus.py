@@ -1,0 +1,188 @@
+"""Build the canonical corpus using ACVP samples and deterministic OpenSSL signatures."""
+
+import argparse
+import hashlib
+import subprocess
+from pathlib import Path
+
+from corpus_io import CORPUS, GROUPS, checksums, decode, json_line, read_acvp, validate, verify_inventory
+from openssl_oracle import OpenSSLOracle, available, scratch_directory
+from oracle import verify_internal, verify_pure
+
+# FIPS 205 HashSLH-DSA OIDs and fixed SHAKE output lengths.
+PREHASH = {
+    "SHA2-224": ("sha224", 4, None),
+    "SHA2-256": ("sha256", 1, None),
+    "SHA2-384": ("sha384", 2, None),
+    "SHA2-512": ("sha512", 3, None),
+    "SHA2-512/224": ("sha512_224", 5, None),
+    "SHA2-512/256": ("sha512_256", 6, None),
+    "SHA3-224": ("sha3_224", 7, None),
+    "SHA3-256": ("sha3_256", 8, None),
+    "SHA3-384": ("sha3_384", 9, None),
+    "SHA3-512": ("sha3_512", 10, None),
+    "SHAKE-128": ("shake_128", 11, 32),
+    "SHAKE-256": ("shake_256", 12, 64),
+}
+
+
+def unhex(value):
+    return bytes.fromhex(value.removeprefix("0x"))
+
+
+def vector(name, source, pk, ctx, message, sig, expected):
+    row = dict(id=name, source=source, expected=expected)
+    row.update({field: "0x" + value.hex() for field, value in zip(
+        ("pk", "ctx", "message", "sig"), (pk, ctx, message, sig), strict=True,
+    )})
+    validate("vector", row)
+    return row
+
+
+def add_acvp(groups, oracle):
+    for group in (19, 20, 31):
+        for row in read_acvp(f"sigver-tg{group}"):
+            pk, ctx, message, sig = (unhex(row[key]) for key in ("pk", "context", "message", "signature"))
+            if group == 19:
+                encoded = bytes((0, len(ctx))) + ctx + message
+            elif group == 20:
+                name, oid, shake_length = PREHASH[row["hashAlg"]]
+                digest = hashlib.new(name, message)
+                prehash = digest.digest() if shake_length is None else digest.digest(shake_length)
+                encoded = bytes((1, len(ctx))) + ctx + bytes.fromhex("06096086480165030402") + bytes((oid,)) + prehash
+            else:
+                encoded = message
+            expected_internal = row["testPassed"]
+            if (encoded != unhex(row["mPrime"]) or verify_internal(pk, encoded, sig) != expected_internal
+                    or oracle.verify(pk, encoded, sig, internal=True) != expected_internal):
+                raise ValueError(f'ACVP Algorithm 20 mismatch for {row["id"]}')
+            if group == 19:
+                if ctx:
+                    groups["pure-context"].append(vector(row["id"], "acvp", pk, ctx, message, sig, expected_internal))
+                    name = row["id"] + "-empty"
+                else:
+                    name = row["id"]
+                groups["pure-empty"].append(vector(name, "acvp", pk, b"", message, sig, expected_internal and not ctx))
+            else:
+                groups["domain-negatives"].append(vector(row["id"], "acvp", pk, ctx, message, sig, False))
+                if expected_internal and ctx:
+                    groups["domain-negatives"].append(vector(row["id"] + "-empty", "derived", pk, b"", message, sig, False))
+
+
+def keccak(data):
+    return unhex(subprocess.check_output(["cast", "keccak", "0x" + data.hex()], text=True).strip())
+
+
+def word(value):
+    return value.to_bytes(32, "big")
+
+
+def module_digests():
+    # The Foundry harness installs module runtime and account code at these addresses.
+    domain = keccak(keccak(b"glaux.arc.pqmodule.v2") + word(2) + word(31337) + word(0xA110) + word(0x1D19472DBF94A46A94C6B9D89862C4B2D2AE2F32))
+    transfer_type = keccak(b"ArcPqTransfer(bytes32 domain,address asset,address to,uint256 amount,uint256 nonce,uint256 validUntil)")
+    message_type = keccak(b"ArcPqMessage(bytes32 domain,bytes32 hash)")
+    transfer = keccak(transfer_type + domain + word(0) + word(0xA130) + word(25) + word(0) + word(2_000_000_000))
+    message = keccak(message_type + domain + keccak(b"Arc module ERC-1271 fixture"))
+    return {"transfer": transfer, "message": message}
+
+
+def add_openssl(groups, oracle):
+    fixture_keys = sorted(
+        ((unhex(row["pk"]), unhex(row["sk"])) for row in read_acvp("keygen-tg01")[:2]),
+        key=lambda pair: pair[0],
+    )
+    pk, sk = fixture_keys[0]
+    empty = groups["pure-empty"]
+    contextual = groups["pure-context"]
+    negatives = groups["domain-negatives"]
+    malformed = groups["malformed"]
+    for length in (0, 1, 31, 32, 33, 64):
+        message = bytes(range(1, length + 1))
+        empty.append(vector(f"openssl-message-{length}", "openssl", pk, b"", message, oracle.sign(sk, message), True))
+    message = b"\0" + bytes(range(1, 32))
+    sig = oracle.sign(sk, message)
+    empty.append(vector("openssl-leading-zero", "openssl", pk, b"", message, sig, True))
+
+    for length in (1, 21, 255):
+        ctx = bytes(range(length))
+        bound = oracle.sign(sk, message, ctx)
+        contextual.extend((
+            vector(f"context-{length}-empty", "openssl", pk, b"", message, sig, True),
+            vector(f"context-{length}-bound", "openssl", pk, ctx, message, bound, True),
+            vector(f"context-{length}-stripped", "derived", pk, b"", message, bound, False),
+        ))
+
+    internal = oracle.sign(sk, message, internal=True)
+    if not verify_internal(pk, message, internal) or not oracle.verify(pk, message, internal, internal=True):
+        raise ValueError("internal fixture failed Algorithm 20 verification")
+    negatives.append(vector("internal-raw-as-pure", "openssl", pk, b"", message, internal, False))
+    encoded = b"\0\0" + message
+    matching = oracle.sign(sk, encoded, internal=True)
+    if matching != sig:
+        raise ValueError("deterministic Pure and internal encodings diverge")
+    negatives.append(vector("internal-encoded-as-pure", "openssl", pk, b"", message, matching, True))
+    negatives.append(vector("internal-double-encoded", "derived", pk, b"", encoded, matching, False))
+
+    malformed.extend((
+        vector("key-short", "derived", pk[:-1], b"", message, sig, False),
+        vector("key-long", "derived", pk + b"\0", b"", message, sig, False),
+        vector("signature-short", "derived", pk, b"", message, sig[:-1], False),
+        vector("signature-long", "derived", pk, b"", message, sig + b"\0", False),
+        vector("context-too-long", "derived", pk, bytes(256), message, sig, False),
+        vector("message-truncated", "derived", pk, b"", message[:-1], sig, False),
+        vector("fields-truncated", "derived", b"", b"", b"", sig[:16], False),
+    ))
+
+    for action, digest in module_digests().items():
+        for index, (public, secret) in enumerate(fixture_keys):
+            empty.append(vector(f"module-{action}-{index}", "openssl", public, b"", digest, oracle.sign(secret, digest), True))
+
+
+def generate():
+    groups = {name: [] for name in GROUPS}
+    with scratch_directory() as scratch:
+        oracle = OpenSSLOracle(Path(scratch))
+        add_acvp(groups, oracle)
+        add_openssl(groups, oracle)
+        for group in groups.values():
+            for row in group:
+                pk, ctx, message, sig = decode(row)
+                verdict = verify_pure(pk, ctx, message, sig)
+                if verdict != row["expected"] or oracle.verify(pk, message, sig, ctx) != verdict:
+                    raise ValueError(f'Pure oracle mismatch for {row["id"]}')
+    return {f"{group}.jsonl": "".join(map(json_line, rows)).encode() for group, rows in groups.items()}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="regenerate in memory and compare every file")
+    mode.add_argument("--verify", action="store_true", help="verify the checked-in inventory without OpenSSL")
+    mode.add_argument("--check-if-available", action="store_true", help="check the inventory, then regenerate if supported")
+    args = parser.parse_args()
+    if args.verify or args.check or args.check_if_available:
+        verify_inventory()
+    if args.verify:
+        print("Verified corpus, ACVP and vendored verifier hashes. Fixtures were not regenerated.")
+        return
+    if args.check_if_available and not available():
+        print("Verified corpus, ACVP and vendored verifier hashes. SKIPPED fixture regeneration: "
+              "OpenSSL 3.5+ with SLH-DSA is unavailable. Use REGENERATE=1 to require it.")
+        return
+    if not available():
+        parser.error("corpus generation requires OpenSSL 3.5 or later with SLH-DSA enabled")
+    files = generate()
+    files["SHA256SUMS"] = checksums(files).encode()
+    for name, data in files.items():
+        path = CORPUS / name
+        if args.check or args.check_if_available:
+            if path.read_bytes() != data:
+                raise ValueError(f"regenerated {name} differs")
+        else:
+            path.write_bytes(data)
+    print(f"Verified Python and OpenSSL verdicts and {'checked' if args.check or args.check_if_available else 'wrote'} {len(files) - 1} corpus files")
+
+
+if __name__ == "__main__":
+    main()

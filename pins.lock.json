@@ -1,0 +1,31 @@
+{
+  "glaux": {
+    "repository": "glaux-eth/glaux",
+    "commit": "90db430db3521b48f2356cbb3b94937825b2adbc",
+    "vendored_path": "src/vendor/GlauxSlhVerifier.sol",
+    "sha256": "671e2814d75c0f1e943a1473a84f9bd9f3cb60e45e8cb1db9849b1ea24cba357"
+  },
+  "acvp": {
+    "repository": "usnistgov/ACVP-Server",
+    "commit": "975de31eb83d87039ec88934fdc47d8c312b892d",
+    "manifest": "corpus/acvp/MANIFEST.json"
+  },
+  "arc": {
+    "repository": "circlefin/arc-node",
+    "commit": "69280c041718ae59a638fb4dd5744e70a12cf5b0",
+    "tariff_source": "https://github.com/circlefin/arc-node/blob/69280c041718ae59a638fb4dd5744e70a12cf5b0/crates/pq-precompile/src/lib.rs",
+    "profile": "Zero6",
+    "address": "0x1800000000000000000000000000000000000004",
+    "base_gas": 230000,
+    "gas_per_message_word": 6
+  },
+  "draft_8538": {
+    "repository": "ethereum/EIPs",
+    "pull_request": 12812,
+    "commit": "c35f0ff6f5df37c5dbed8133adcd934f1d025ea6",
+    "proposal": 8538,
+    "former_proposal": 8800,
+    "sha2_128s_address": "0x14",
+    "native_base_gas": null
+  }
+}

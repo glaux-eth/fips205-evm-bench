@@ -1,0 +1,13 @@
+[profile.default]
+solc = "0.8.28"
+via_ir = false
+evm_version = "prague"
+optimizer = true
+optimizer_runs = 10000
+bytecode_hash = "none"
+fs_permissions = [{ access = "read", path = "./corpus" }]
+hardfork = "osaka"
+code_size_limit = 24576
+isolate = true
+out = "out-osaka"
+cache_path = "cache/osaka"

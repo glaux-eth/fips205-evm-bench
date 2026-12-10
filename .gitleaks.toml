@@ -1,0 +1,4 @@
+title = "FIPS 205 EVM benchmark secret scanning"
+
+[extend]
+useDefault = true
