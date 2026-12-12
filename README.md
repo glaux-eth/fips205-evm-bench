@@ -10,6 +10,10 @@ This kit compares three EVM transports for verifying FIPS 205 `SLH-DSA-SHA2-128s
 
 The table uses a 32-byte public key, a 7,856-byte signature, and an empty context for all three transports. The counts apply to the verifier inputs, excluding any outer adapter wrapper. The raw input has no selector, padding, or length words and returns a 32-byte word containing `1` or `0`. The pinned EIP-8538 draft, previously numbered 8800, proposes `0x14` for SHA2-128s and `0x15` for SHA2-192s. The adapter takes a configurable target for local simulation. [Arc precompile source](https://github.com/circlefin/arc-node/blob/69280c041718ae59a638fb4dd5744e70a12cf5b0/crates/pq-precompile/src/lib.rs) · [EIP-8538 proposal](https://github.com/ethereum/EIPs/pull/12812/files)
 
+`GlauxPure` uses the standalone Solidity `GlauxSlhVerifier` as its baseline. Its `2,058 B` runtime has no storage and calls only the SHA-256 precompile, giving it a focused audit scope covering Pure SLH-DSA-SHA2-128s verification. [glaux-eth/slh-dsa-verifier](https://github.com/glaux-eth/slh-dsa-verifier)
+
+The Glaux reference smart account (`v0.6.0`) uses the same byte-identical verifier for dormant post-quantum reserves, migration through `MIGRA`, and native `n = 0` PQ-only accounts. [glaux-eth/glaux](https://github.com/glaux-eth/glaux)
+
 ## Circle Arc adapter and module
 
 The earlier proof of concept called Arc with the four-argument Solidity ABI and required a nonempty context. Arc's precompile at `0x1800000000000000000000000000000000000004` accepts three arguments and verifies Pure signatures with an empty context. `ArcDualPathSlhVerifier` keeps the four-argument interface for callers. It forwards empty-context verification to Arc after checking that the native target accepts a known signature and rejects the same signature with a flipped message bit. Nonempty contexts and native calls without a usable answer go to the Solidity fallback with the original inputs. The probe checks those two verdicts and the response format. [Arc precompile source](https://github.com/circlefin/arc-node/blob/69280c041718ae59a638fb4dd5744e70a12cf5b0/crates/pq-precompile/src/lib.rs)
@@ -38,6 +42,10 @@ The corpus combines NIST ACVP verification samples, deterministic OpenSSL signat
 
 Foundry executes the Solidity verifier and the local Arc and draft simulations. The Arc simulation uses Solidity-verified fixtures and charges a local approximation of the published Zero6 tariff. The Python model calculates that tariff exactly. The draft simulation uses Solidity verification behind a raw ABI. These results cover the pinned source, local simulation, and accounting model. Live execution on an `arc-node` binary and a native Ethereum draft implementation remain outside the benchmark.
 
+The open issue tracks additional EIP-8538 / EIP-8800 negative vectors for non-empty contexts, internal and prehash domain separation, and malformed boundary lengths, along with a methodology for live client benchmarking. [Issue #1](https://github.com/glaux-eth/fips205-evm-bench/issues/1)
+
 For standalone transaction estimates, the EIP-7623 floor uses `T = zero_bytes + 4 × nonzero_bytes` and takes `max(21,000 + 4 × T + net_execution_gas, 21,000 + 10 × T)`. A verifier called from another contract contributes execution gas to that transaction. The floor applies to the transaction's full calldata. [EIP-7623](https://eips.ethereum.org/EIPS/eip-7623)
 
 [License](LICENSE) · [Notices](NOTICE) · [Security reporting](SECURITY.md)
+
+Author: Samuele Martinalli ([@bernalli](https://github.com/bernalli))
