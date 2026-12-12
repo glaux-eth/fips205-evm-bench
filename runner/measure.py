@@ -126,23 +126,25 @@ def gas_rows(vectors, logs):
                 else:
                     tokens = standard = floor = total = None
                 zero = data.count(0)
-                yield dict(
-                    id=row["id"], group=group, profile=profile, transport=transport,
-                    calldata_bytes=len(data), zero_bytes=zero, nonzero_bytes=len(data) - zero,
-                    calldata_tokens=tokens, observed_execution_gas=observed_execution,
-                    exec_net=exec_net, execution_basis=basis,
-                    standard_gas=standard, floor_gas=floor, transaction_gas=total,
-                )
+                yield {
+                    "id": row["id"], "group": group, "profile": profile, "transport": transport,
+                    "calldata_bytes": len(data), "zero_bytes": zero, "nonzero_bytes": len(data) - zero,
+                    "calldata_tokens": tokens, "observed_execution_gas": observed_execution,
+                    "exec_net": exec_net, "execution_basis": basis,
+                    "standard_gas": standard, "floor_gas": floor, "transaction_gas": total,
+                }
 
 
 def write_summary(rows, logs):
     conformance = REPORTS / "conformance.jsonl"
     results = [json.loads(line) for line in conformance.read_text().splitlines()]
+    vectors = len({row["id"] for row in results})
+    disagreements = sum(not row["match"] for row in results)
     used_profiles = ", ".join(logs) or "none"
     output = [
         "# Benchmark reproduction",
         "",
-        f"Conformance comparisons: {len(results)}. Unexplained disagreements: {sum(not row['match'] for row in results)}.",
+        f"Vectors: {vectors}. Conformance comparisons: {len(results)}. Unexplained disagreements: {disagreements}.",
         f"Foundry execution profiles included: {used_profiles}. Python oracle and transport models included.",
         "",
         "Representative calldata and gas for the `openssl-message-32` fixture.",
@@ -162,18 +164,28 @@ def write_summary(rows, logs):
 
     output.extend((
         "",
-        "Local execution gas is measured inside the verifier's STATICCALL frame. "
-        "The outer call, its calldata construction, and transaction intrinsic gas are excluded. "
-        "The static calls accrue no storage refunds.",
+        (
+            "Local execution gas is measured inside the verifier's STATICCALL frame. "
+            "The outer call, its calldata construction, and transaction intrinsic gas are excluded. "
+            "The static calls accrue no storage refunds."
+        ),
         "",
-        "Arc estimates use the published Zero6 tariff over message bytes. The local Arc fixture simulation "
-        "includes fixture lookup and approximates the tariff with a gas-burning loop. No live Arc node was run.",
+        (
+            "Arc estimates use the published Zero6 tariff over message bytes. The local Arc fixture simulation "
+            "includes fixture lookup and approximates the tariff with a gas-burning loop. No live Arc node was run."
+        ),
         "",
-        "The draft column shows local Solidity simulation gas. Native draft execution pricing is open, "
-        "so only the standalone calldata floor is available for that transaction.",
+        (
+            "The draft column shows local Solidity simulation gas. Native draft execution pricing is open, "
+            "so only the standalone calldata floor is available for that transaction."
+        ),
         "",
-        "The EIP-7623 estimate takes the greater of standard gas and the calldata floor. "
-        "This applies to a standalone Ethereum-format transaction with the transport payload as calldata.",
+        (
+            "The EIP-7623 estimate takes the greater of standard gas and the calldata floor. "
+            "This applies to a standalone Ethereum-format transaction with the transport payload as calldata."
+        ),
+        "",
+        "See [Live client benchmarking](../docs/live-client-benchmarking.md) for a separate native run.",
         "",
         "Run `make reproduce` to recreate these reports.",
     ))

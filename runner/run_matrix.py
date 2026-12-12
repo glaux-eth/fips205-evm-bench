@@ -2,7 +2,14 @@
 
 import argparse
 
-from corpus_io import REPORTS, corpus_vectors, decode, json_line, validate, verify_inventory
+from corpus_io import (
+    REPORTS,
+    corpus_vectors,
+    decode,
+    json_line,
+    validate,
+    verify_inventory,
+)
 from measure import TRANSPORTS, log_arguments, profiles
 from model_8538 import verify_arc, verify_draft
 from oracle import verify_pure
@@ -25,11 +32,12 @@ def matrix(vectors, logs):
                 sample = samples[(name, transport)]
                 observations[profile] = (sample.supported, sample.valid)
             for profile, (supported, valid) in observations.items():
-                result = dict(
-                    id=name, group=group, profile=profile, transport=transport, supported=supported, valid=valid,
-                    expected_supported=expected_supported, expected_valid=expected_valid,
-                    match=(supported, valid) == (expected_supported, expected_valid),
-                )
+                result = {
+                    "id": name, "group": group, "profile": profile, "transport": transport,
+                    "supported": supported, "valid": valid,
+                    "expected_supported": expected_supported, "expected_valid": expected_valid,
+                    "match": (supported, valid) == (expected_supported, expected_valid),
+                }
                 validate("result", result)
                 yield result
 
