@@ -2,41 +2,106 @@
 
 import unittest
 from collections import Counter
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from corpus_io import corpus_vectors, read_acvp, validate, verify_inventory
-from measure import encode_abi, executed_fork, transaction_gas
-from model_8538 import arc_tariff, verify_raw
+from corpus_io import corpus_vectors, decode, read_acvp, validate, verify_inventory
+from measure import encode_abi, executed_fork, payloads, transaction_gas
+from model_8538 import arc_tariff, verify_arc, verify_draft, verify_raw
 from oracle import verify_internal, verify_pure
 
 
 class BenchTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.vectors = {row["id"]: row for _, row in corpus_vectors()}
+
     def test_inventory_and_fixture_shapes(self):
         verify_inventory()
         counts = Counter(group for group, _ in corpus_vectors())
         self.assertEqual(set(counts), {"pure-empty", "pure-context", "domain-negatives", "malformed"})
-        vectors = {row["id"]: row for _, row in corpus_vectors()}
-        for count in (0, 1, 31, 32, 33, 64):
-            row = vectors[f"openssl-message-{count}"]
-            self.assertEqual(len(bytes.fromhex(row["message"][2:])), count)
+        for count in (0, 1, 31, 32, 33, 64, 65, 1024):
+            row = self.vectors[f"openssl-message-{count}"]
+            self.assertEqual(len(decode(row)[2]), count)
             self.assertTrue(row["expected"])
+
+    def test_context_binding_and_transport_support(self):
         for length in (1, 21, 255):
-            named = [vectors[f"context-{length}-{case}"] for case in ("empty", "bound", "stripped")]
+            cases = ("empty", "bound", "stripped", "injected", "changed")
+            named = [self.vectors[f"context-{length}-{case}"] for case in cases]
             self.assertEqual({row["pk"] for row in named}, {named[0]["pk"]})
             self.assertEqual({row["message"] for row in named}, {named[0]["message"]})
-            self.assertEqual(named[1]["sig"], named[2]["sig"])
-            self.assertEqual([row["expected"] for row in named], [True, True, False])
+            empty, bound, stripped, injected, changed = named
+            self.assertEqual(empty["sig"], injected["sig"])
+            self.assertEqual(bound["ctx"], injected["ctx"])
+            self.assertEqual(bound["sig"], stripped["sig"])
+            self.assertEqual(bound["sig"], changed["sig"])
+            self.assertEqual([row["expected"] for row in named], [True, True, False, False, False])
+            for row in (bound, injected, changed):
+                args = decode(row)
+                self.assertEqual(len(args[1]), length)
+                self.assertEqual(verify_pure(*args), row["expected"])
+                self.assertEqual(verify_arc(*args), (False, False))
+                self.assertEqual(verify_draft(*args), (False, False))
+        pk, ctx, message, sig = decode(self.vectors["context-255-bound"])
+        extended = decode(self.vectors["context-256-extended"])
+        self.assertEqual(extended, (pk, ctx + b"\xff", message, sig))
+        self.assertFalse(verify_pure(*extended))
+
+    def test_domain_negatives_have_valid_internal_signatures(self):
+        pk, _, message, pure = decode(self.vectors["openssl-leading-zero"])
+        payload = bytes.fromhex("0609608648016503040201") + sha256(message).digest()
+        prehash = b"\x01\x00" + payload
+        self.assertTrue(verify_internal(pk, b"\0\0" + message, pure))
+        self.assertFalse(verify_internal(pk, message, pure))
+        for name, encoded in (
+            ("internal-raw-as-pure", message),
+            ("internal-missing-length", b"\0" + message),
+            ("prehash-sha256-as-pure", prehash),
+        ):
+            with self.subTest(case=name):
+                key, ctx, original, sig = decode(self.vectors[name])
+                self.assertEqual((key, ctx, original), (pk, b"", message))
+                self.assertTrue(verify_internal(pk, encoded, sig))
+                self.assertFalse(verify_pure(pk, ctx, original, sig))
+        hashed = decode(self.vectors["prehash-sha256-as-pure"])[3]
+        self.assertEqual(decode(self.vectors["prehash-payload-as-pure"]), (pk, b"", payload, hashed))
+        self.assertEqual(decode(self.vectors["prehash-double-encoded"]), (pk, b"", prehash, hashed))
+        self.assertFalse(verify_internal(pk, b"\0\0" + payload, hashed))
+        self.assertTrue(verify_pure(*decode(self.vectors["pure-prehash-payload"])))
+
+    def test_malformed_field_boundaries(self):
+        valid = payloads(self.vectors["openssl-leading-zero"])["Draft8538Raw"]
+        for name, key_size, sig_size in (
+            ("key-short", 31, 7856), ("key-long", 33, 7856),
+            ("signature-short", 32, 7855), ("signature-long", 32, 7857),
+            ("key-short-signature-long", 31, 7857), ("key-long-signature-short", 33, 7855),
+        ):
+            with self.subTest(case=name):
+                row = self.vectors[name]
+                pk, ctx, message, sig = decode(row)
+                self.assertEqual((len(pk), ctx, len(sig)), (key_size, b"", sig_size))
+                self.assertFalse(row["expected"])
+                self.assertTrue(payloads(row)["ArcIPQ"])
+                self.assertEqual(payloads(row)["Draft8538Raw"], b"")
+                if key_size + sig_size == 7888:
+                    self.assertEqual(pk + sig + message, valid)
+                    self.assertEqual(verify_raw(valid), 1)
+                    self.assertEqual(verify_draft(pk, ctx, message, sig), (False, False))
 
     def test_raw_uses_fixed_boundaries_and_accepts_empty_message(self):
-        vectors = {row["id"]: row for _, row in corpus_vectors()}
-        for name in ("openssl-message-0", "openssl-message-32"):
-            row = vectors[name]
-            pk, sig, message = (bytes.fromhex(row[field][2:]) for field in ("pk", "sig", "message"))
+        for length in (0, 32, 65, 1024):
+            pk, _, message, sig = decode(self.vectors[f"openssl-message-{length}"])
             self.assertTrue(verify_pure(pk, b"", message, sig))
             self.assertEqual(verify_raw(pk + sig + message), 1)
             self.assertEqual(verify_raw((pk + sig)[:-1]), 0)
             self.assertEqual(verify_raw(pk + sig + message + b"\x00"), 0)
+            if length in (65, 1024):
+                altered = message[:-1] + bytes((message[-1] ^ 1,))
+                self.assertEqual(decode(self.vectors[f"message-{length}-last-bit"]), (pk, b"", altered, sig))
+                self.assertEqual(verify_raw(pk + sig + altered), 0)
+        self.assertFalse(verify_pure(*decode(self.vectors["message-0-bad-signature"])))
 
     def test_acvp_internal_known_answers(self):
         for group in (19, 20, 31):
@@ -61,8 +126,8 @@ class BenchTests(unittest.TestCase):
         self.assertEqual(len(pk + sig + message), 7920)
 
     def test_tariff_and_calldata_floor(self):
-        self.assertEqual([arc_tariff(n) for n in (0, 1, 31, 32, 33, 64)],
-                         [230000, 230006, 230006, 230006, 230012, 230012])
+        self.assertEqual([arc_tariff(n) for n in (0, 1, 31, 32, 33, 64, 65, 1024)],
+                         [230000, 230006, 230006, 230006, 230012, 230012, 230018, 230192])
         self.assertEqual(transaction_gas(b"\0\1", 0), (5, 21020, 21050, 21050))
         self.assertEqual(transaction_gas(b"\0\1", 100), (5, 21120, 21050, 21120))
 

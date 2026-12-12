@@ -42,9 +42,21 @@ The corpus combines NIST ACVP verification samples, deterministic OpenSSL signat
 
 Foundry executes the Solidity verifier and the local Arc and draft simulations. The Arc simulation uses Solidity-verified fixtures and charges a local approximation of the published Zero6 tariff. The Python model calculates that tariff exactly. The draft simulation uses Solidity verification behind a raw ABI. These results cover the pinned source, local simulation, and accounting model. Live execution on an `arc-node` binary and a native Ethereum draft implementation remain outside the benchmark.
 
-The open issue tracks additional EIP-8538 / EIP-8800 negative vectors for non-empty contexts, internal and prehash domain separation, and malformed boundary lengths, along with a methodology for live client benchmarking. [Issue #1](https://github.com/glaux-eth/fips205-evm-bench/issues/1)
-
 For standalone transaction estimates, the EIP-7623 floor uses `T = zero_bytes + 4 × nonzero_bytes` and takes `max(21,000 + 4 × T + net_execution_gas, 21,000 + 10 × T)`. A verifier called from another contract contributes execution gas to that transaction. The floor applies to the transaction's full calldata. [EIP-7623](https://eips.ethereum.org/EIPS/eip-7623)
+
+### EIP-8538 / EIP-8800 edge cases
+
+Each vector's `expected` field gives the Pure verdict. The [conformance report](reports/conformance.jsonl) also checks whether each transport can answer. A supported rejection is `(true, false)`. An unsupported request is `(false, false)`.
+
+| Inputs | Checks |
+| --- | --- |
+| Contexts of 1, 21 and 255 bytes | `GlauxPure` accepts the bound signature and rejects a changed context or a context added to an empty-context signature. Both empty-context adapters decline all three requests. Stripping the bound context gives a supported rejection on all three transports. |
+| Context of 256 bytes | Extending the valid 255-byte context by one byte tests accidental truncation. `GlauxPure` rejects it and both empty-context adapters decline it. |
+| Internal and prehash signatures | Algorithm 20 verifies the original signed bytes. Pure verification (Algorithm 24) rejects signatures made over the raw message or with the context length omitted. The SHA-256 pair holds the OID and digest fixed and changes only the domain byte between Pure and HashSLH-DSA (Algorithm 25). |
+| 31/33-byte keys and 7,855/7,857-byte signatures | `GlauxPure` returns false. The Arc simulation reverts on malformed ABI fields and the draft adapter declines them before packing. Two cases shift the field boundary while preserving a valid raw byte string. |
+| Empty, 65-byte and 1,024-byte messages | All transports accept the signed messages and reject a flipped bit in the empty message's signature or the final byte of either longer message. |
+
+The [live client benchmarking guide](docs/live-client-benchmarking.md) exports the same inputs for a native client and explains how to report its verdicts and gas separately.
 
 [License](LICENSE) · [Notices](NOTICE) · [Security reporting](SECURITY.md)
 

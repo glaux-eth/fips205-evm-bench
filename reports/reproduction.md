@@ -1,6 +1,6 @@
 # Benchmark reproduction
 
-Conformance comparisons: 783. Unexplained disagreements: 0.
+Vectors: 106. Conformance comparisons: 954. Unexplained disagreements: 0.
 Foundry execution profiles included: prague, osaka. Python oracle and transport models included.
 
 Representative calldata and gas for the `openssl-message-32` fixture.
@@ -24,5 +24,7 @@ Arc estimates use the published Zero6 tariff over message bytes. The local Arc f
 The draft column shows local Solidity simulation gas. Native draft execution pricing is open, so only the standalone calldata floor is available for that transaction.
 
 The EIP-7623 estimate takes the greater of standard gas and the calldata floor. This applies to a standalone Ethereum-format transaction with the transport payload as calldata.
+
+See [Live client benchmarking](../docs/live-client-benchmarking.md) for a separate native run.
 
 Run `make reproduce` to recreate these reports.

@@ -5,7 +5,16 @@ import hashlib
 import subprocess
 from pathlib import Path
 
-from corpus_io import CORPUS, GROUPS, checksums, decode, json_line, read_acvp, validate, verify_inventory
+from corpus_io import (
+    CORPUS,
+    GROUPS,
+    checksums,
+    decode,
+    json_line,
+    read_acvp,
+    validate,
+    verify_inventory,
+)
 from openssl_oracle import OpenSSLOracle, available, scratch_directory
 from oracle import verify_internal, verify_pure
 
@@ -31,12 +40,19 @@ def unhex(value):
 
 
 def vector(name, source, pk, ctx, message, sig, expected):
-    row = dict(id=name, source=source, expected=expected)
+    row = {"id": name, "source": source, "expected": expected}
     row.update({field: "0x" + value.hex() for field, value in zip(
         ("pk", "ctx", "message", "sig"), (pk, ctx, message, sig), strict=True,
     )})
     validate("vector", row)
     return row
+
+
+def prehash_payload(algorithm, message):
+    name, oid, shake_length = PREHASH[algorithm]
+    digest = hashlib.new(name, message)
+    prehash = digest.digest() if shake_length is None else digest.digest(shake_length)
+    return bytes.fromhex("06096086480165030402") + bytes((oid,)) + prehash
 
 
 def add_acvp(groups, oracle):
@@ -46,10 +62,7 @@ def add_acvp(groups, oracle):
             if group == 19:
                 encoded = bytes((0, len(ctx))) + ctx + message
             elif group == 20:
-                name, oid, shake_length = PREHASH[row["hashAlg"]]
-                digest = hashlib.new(name, message)
-                prehash = digest.digest() if shake_length is None else digest.digest(shake_length)
-                encoded = bytes((1, len(ctx))) + ctx + bytes.fromhex("06096086480165030402") + bytes((oid,)) + prehash
+                encoded = bytes((1, len(ctx))) + ctx + prehash_payload(row["hashAlg"], message)
             else:
                 encoded = message
             expected_internal = row["testPassed"]
@@ -87,6 +100,36 @@ def module_digests():
     return {"transfer": transfer, "message": message}
 
 
+def flip_last_bit(data):
+    return data[:-1] + bytes((data[-1] ^ 1,))
+
+
+def add_domains(negatives, oracle, pk, sk, message, sig):
+    def sign_internal(encoded):
+        signature = oracle.sign(sk, encoded, internal=True)
+        if not (verify_internal(pk, encoded, signature) and oracle.verify(pk, encoded, signature, internal=True)):
+            raise ValueError("internal fixture failed Algorithm 20 verification")
+        return signature
+
+    encoded = b"\0\0" + message
+    if sign_internal(encoded) != sig:
+        raise ValueError("deterministic Pure and internal encodings diverge")
+    # Pure over OID || digest and HashSLH-DSA over message differ only in byte zero of M'.
+    payload = prehash_payload("SHA2-256", message)
+    prehash = b"\x01\x00" + payload
+    hashed = sign_internal(prehash)
+    negatives.extend((
+        vector("internal-raw-as-pure", "openssl", pk, b"", message, sign_internal(message), False),
+        vector("internal-encoded-as-pure", "openssl", pk, b"", message, sig, True),
+        vector("internal-double-encoded", "derived", pk, b"", encoded, sig, False),
+        vector("internal-missing-length", "openssl", pk, b"", message, sign_internal(b"\0" + message), False),
+        vector("prehash-sha256-as-pure", "openssl", pk, b"", message, hashed, False),
+        vector("prehash-payload-as-pure", "derived", pk, b"", payload, hashed, False),
+        vector("prehash-double-encoded", "derived", pk, b"", prehash, hashed, False),
+        vector("pure-prehash-payload", "openssl", pk, b"", payload, oracle.sign(sk, payload), True),
+    ))
+
+
 def add_openssl(groups, oracle):
     fixture_keys = sorted(
         ((unhex(row["pk"]), unhex(row["sk"])) for row in read_acvp("keygen-tg01")[:2]),
@@ -95,11 +138,15 @@ def add_openssl(groups, oracle):
     pk, sk = fixture_keys[0]
     empty = groups["pure-empty"]
     contextual = groups["pure-context"]
-    negatives = groups["domain-negatives"]
     malformed = groups["malformed"]
-    for length in (0, 1, 31, 32, 33, 64):
-        message = bytes(range(1, length + 1))
-        empty.append(vector(f"openssl-message-{length}", "openssl", pk, b"", message, oracle.sign(sk, message), True))
+    for length in (0, 1, 31, 32, 33, 64, 65, 1024):
+        message = bytes(i % 256 for i in range(1, length + 1))
+        sig = oracle.sign(sk, message)
+        empty.append(vector(f"openssl-message-{length}", "openssl", pk, b"", message, sig, True))
+        if length == 0:
+            empty.append(vector("message-0-bad-signature", "derived", pk, b"", message, flip_last_bit(sig), False))
+        elif length in (65, 1024):
+            empty.append(vector(f"message-{length}-last-bit", "derived", pk, b"", flip_last_bit(message), sig, False))
     message = b"\0" + bytes(range(1, 32))
     sig = oracle.sign(sk, message)
     empty.append(vector("openssl-leading-zero", "openssl", pk, b"", message, sig, True))
@@ -111,24 +158,22 @@ def add_openssl(groups, oracle):
             vector(f"context-{length}-empty", "openssl", pk, b"", message, sig, True),
             vector(f"context-{length}-bound", "openssl", pk, ctx, message, bound, True),
             vector(f"context-{length}-stripped", "derived", pk, b"", message, bound, False),
+            vector(f"context-{length}-injected", "derived", pk, ctx, message, sig, False),
+            vector(f"context-{length}-changed", "derived", pk, flip_last_bit(ctx), message, bound, False),
         ))
+        if length == 255:
+            malformed.append(vector("context-256-extended", "derived", pk, ctx + b"\xff", message, bound, False))
 
-    internal = oracle.sign(sk, message, internal=True)
-    if not verify_internal(pk, message, internal) or not oracle.verify(pk, message, internal, internal=True):
-        raise ValueError("internal fixture failed Algorithm 20 verification")
-    negatives.append(vector("internal-raw-as-pure", "openssl", pk, b"", message, internal, False))
-    encoded = b"\0\0" + message
-    matching = oracle.sign(sk, encoded, internal=True)
-    if matching != sig:
-        raise ValueError("deterministic Pure and internal encodings diverge")
-    negatives.append(vector("internal-encoded-as-pure", "openssl", pk, b"", message, matching, True))
-    negatives.append(vector("internal-double-encoded", "derived", pk, b"", encoded, matching, False))
+    add_domains(groups["domain-negatives"], oracle, pk, sk, message, sig)
 
     malformed.extend((
         vector("key-short", "derived", pk[:-1], b"", message, sig, False),
         vector("key-long", "derived", pk + b"\0", b"", message, sig, False),
         vector("signature-short", "derived", pk, b"", message, sig[:-1], False),
         vector("signature-long", "derived", pk, b"", message, sig + b"\0", False),
+        # Moving the boundary keeps pk || sig || message byte-identical to a valid raw call.
+        vector("key-short-signature-long", "derived", pk[:-1], b"", message, pk[-1:] + sig, False),
+        vector("key-long-signature-short", "derived", pk + sig[:1], b"", message, sig[1:], False),
         vector("context-too-long", "derived", pk, bytes(256), message, sig, False),
         vector("message-truncated", "derived", pk, b"", message[:-1], sig, False),
         vector("fields-truncated", "derived", b"", b"", b"", sig[:16], False),
