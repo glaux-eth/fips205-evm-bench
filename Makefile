@@ -16,7 +16,6 @@ endif
 reproduce:
 	$(PYTHON) runner/generate_corpus.py $(CORPUS_MODE)
 	$(PYTHON) -m unittest discover -s runner
-	$(PYTHON) -m unittest discover -s python
 	$(PYTHON) python/export_eip8538_vectors.py --check
 	$(FORGE) fmt --check
 	mkdir -p $(LOG_DIR)
@@ -26,6 +25,7 @@ reproduce:
 	tail -n 1 $(LOG_DIR)/osaka.log
 	$(PYTHON) runner/run_matrix.py --prague-log $(LOG_DIR)/prague.log --osaka-log $(LOG_DIR)/osaka.log
 	$(PYTHON) runner/measure.py --prague-log $(LOG_DIR)/prague.log --osaka-log $(LOG_DIR)/osaka.log
+	$(PYTHON) -m unittest discover -s python
 
 export-eip8538:
 	$(PYTHON) python/export_eip8538_vectors.py
