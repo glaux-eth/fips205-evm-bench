@@ -8,7 +8,26 @@ Use the same inputs and expected verdicts for a native `arc-node` build or an Et
 2. Record the client repository, commit, binary digest, build flags, launch command, chain ID, genesis hash, fork rules, precompile activation and gas schedule. Use a fixed post-activation block number and record its hash. For a binary harness, pin the equivalent state and fork configuration.
 3. Confirm the native handler is registered at the selected address. Disable any Solidity substitutes, fallback verifiers and state overrides. Record deviations from the pins, including an alternate draft address or revision.
 
-## Export the requests
+## Raw EIP-8538 vectors
+
+Use the [JSON export](../reports/eip8538_test_vectors.json) directly for a draft client harness or as parameters for `execution-spec-tests`. Run `python3 python/export_eip8538_vectors.py --check` to verify the pinned inputs, raw verdicts and file bytes. `make export-eip8538` rebuilds it with Python alone.
+
+```python
+import json
+from pathlib import Path
+
+vectors = json.loads(Path("reports/eip8538_test_vectors.json").read_bytes())["vectors"]
+for case in vectors:
+    data = bytes.fromhex(case["input"][2:])
+    expected = bytes.fromhex(case["expected_output"][2:])
+    assert call_precompile(0x14, data) == expected, case["id"]
+```
+
+Supply `call_precompile` from your harness and require a successful call. The wire bytes already contain `pk || sig || message`. For RPC, use `input` unchanged as `data` at `0x0000000000000000000000000000000000000014`. Arc uses the separate ABI export below. The `eip7623_floor_gas` field covers the standalone transaction calldata floor only. Native pricing remains open.
+
+For a 53-call benchmark pass, skip `category == "supplemental"`. Keep distinct IDs even when inputs match. The two extra controls are the valid 7,888-byte empty-message call shortened by one byte and NIST ACVP `siggen-tg19-tc162`. All supported ACVP verification cases in the corpus reject under empty-context Pure verification. The signing sample supplies a positive control.
+
+## Export the requests with adapter skips
 
 Run this example once per target. Set `TARGET` to `ArcIPQ` or `Draft8538Raw`. The exporter uses the runner's wire encoder and reads the Python expectations from the freshly generated report.
 
