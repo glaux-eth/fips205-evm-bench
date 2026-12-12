@@ -38,6 +38,14 @@ The entry point verifies the corpus inventory, runs the Foundry and Python check
 
 The corpus combines NIST ACVP verification samples, deterministic OpenSSL signatures, and malformed inputs. The empty-context corpus includes empty-context projections of the NIST Pure group. The context corpus retains each original nonempty-context case. It covers Pure signing with empty and nonempty contexts, internal and prehash domain mismatches, and the module's v2 action digests. The signing material published with the sample vectors is for testing only. The module fixture uses a deterministic account and deployment address so both action digests can be reproduced off-chain. [Corpus inventory](corpus/SHA256SUMS) · [Upstream pins](pins.lock.json)
 
+## EIP-8538 test vectors
+
+[Download the JSON vectors](reports/eip8538_test_vectors.json) · [JSON Schema](schemas/eip8538_test_vectors.schema.json) · [Replay instructions](docs/live-client-benchmarking.md#raw-eip-8538-vectors)
+
+For client tests and `execution-spec-tests` parametrization, pass each `input` directly to the draft precompile and compare the full 32-byte return value with `expected_output`. The first 53 calls follow the 106-row corpus in runner order. Two `supplemental` controls cover a 7,887-byte short call and a positive NIST ACVP signing sample. The file contains raw calls and expected results. A state test supplies its own fork, transaction and gas budget.
+
+Regenerate with `make export-eip8538` using Python 3.10+ and the pinned files. Run `python3 python/export_eip8538_vectors.py --check` to check for drift without rewriting the report. CI runs this check during `make reproduce`.
+
 ## Interpreting the results
 
 Foundry executes the Solidity verifier and the local Arc and draft simulations. The Arc simulation uses Solidity-verified fixtures and charges a local approximation of the published Zero6 tariff. The Python model calculates that tariff exactly. The draft simulation uses Solidity verification behind a raw ABI. These results cover the pinned source, local simulation, and accounting model. Live execution on an `arc-node` binary and a native Ethereum draft implementation remain outside the benchmark.

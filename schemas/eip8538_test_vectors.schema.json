@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EIP-8538 SLH-DSA-SHA2-128s raw verification calls",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "eip", "parameter_set", "source_corpus_count", "exported_vector_count", "caveat", "vectors"],
+  "properties": {
+    "schema": {"const": "eip8538_test_vectors/v1"},
+    "eip": {"const": "EIP-8538"},
+    "parameter_set": {"const": "SLH-DSA-SHA2-128s"},
+    "source_corpus_count": {"const": 106},
+    "exported_vector_count": {"const": 55},
+    "caveat": {"const": "local differential corpus; native client gas pricing remains open"},
+    "vectors": {
+      "description": "53 supported calls in corpus order followed by two supplemental controls. IDs are unique.",
+      "type": "array",
+      "minItems": 55,
+      "maxItems": 55,
+      "items": {"$ref": "#/$defs/vector"}
+    }
+  },
+  "$defs": {
+    "vector": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "category", "description", "input", "input_length", "expected_output", "expected_valid", "eip7623_floor_gas", "provenance"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"},
+        "category": {"enum": ["pure-empty", "pure-context", "domain-negatives", "malformed", "supplemental"]},
+        "description": {"type": "string", "minLength": 1},
+        "input": {
+          "description": "Raw pk[32] || signature[7856] || message, or its 7887-byte negative control.",
+          "type": "string",
+          "minLength": 15776,
+          "pattern": "^0x(?:[0-9a-f]{2})+$"
+        },
+        "input_length": {"type": "integer", "minimum": 7887},
+        "expected_output": {"type": "string", "pattern": "^0x0{63}[01]$"},
+        "expected_valid": {"type": "boolean"},
+        "eip7623_floor_gas": {
+          "description": "Standalone calldata floor, 21000 + 10 * (zero bytes + 4 * nonzero bytes).",
+          "type": "integer",
+          "minimum": 21000,
+          "multipleOf": 10
+        },
+        "provenance": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["source"],
+          "properties": {
+            "source": {"enum": ["acvp", "openssl", "derived"]},
+            "acvp_ref": {"type": "string", "pattern": "^sig(gen|ver)-tg[0-9]+-tc[0-9]+$"}
+          },
+          "if": {"properties": {"source": {"const": "acvp"}}},
+          "then": {"required": ["acvp_ref"]}
+        }
+      },
+      "if": {"properties": {"expected_valid": {"const": true}}},
+      "then": {"properties": {"expected_output": {"pattern": "1$"}}},
+      "else": {"properties": {"expected_output": {"pattern": "0$"}}}
+    }
+  }
+}
