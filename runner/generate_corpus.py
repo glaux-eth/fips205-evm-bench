@@ -192,8 +192,10 @@ def add_context_negatives(contextual, oracle):
     """Context and message boundary mutations of Pure signatures over contexts of 0, 1, 32 and 255 bytes.
 
     Keys come from fixed public seeds, so @noble/post-quantum and OpenSSL give byte-identical keys and
-    deterministic signatures. The rows match the published set at https://ethresear.ch/t/26423/2, where
-    `ours-ctx{n}-{case}` is `ctxneg-{n}-{case}` here.
+    deterministic signatures. The 34 rows match the pinned Noble-signed artifact at
+    https://github.com/siriusthemaster/pq-measure/blob/23769305ac8707866a084b3a59a48a2cf0d2224e/slh/corpus/context-negatives.json
+    (`ours-ctx{n}-{case}` -> `ctxneg-{n}-{case}`); the companion forum post at
+    https://ethresear.ch/t/26423/2 describes different context lengths in prose.
     """
     message = bytes((7 * i + 3) % 256 for i in range(32))
     for length in (0, 1, 32, 255):
