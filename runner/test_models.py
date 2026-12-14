@@ -49,6 +49,34 @@ class BenchTests(unittest.TestCase):
         self.assertEqual(extended, (pk, ctx + b"\xff", message, sig))
         self.assertFalse(verify_pure(*extended))
 
+    def test_context_negatives_move_only_the_boundary(self):
+        rows = {name: row for name, row in self.vectors.items() if name.startswith("ctxneg-")}
+        self.assertEqual(len(rows), 34)
+        self.assertEqual([name for name, row in rows.items() if row["expected"]],
+                         [f"ctxneg-{length}-bound" for length in (0, 1, 32, 255)])
+        for length in (0, 1, 32, 255):
+            pk, ctx, message, sig = decode(rows[f"ctxneg-{length}-bound"])
+            self.assertEqual((len(ctx), len(message)), (length, 32))
+            self.assertTrue(verify_pure(pk, ctx, message, sig))
+            encoded = bytes((0, length)) + ctx + message
+            cases = [(name, decode(row)) for name, row in rows.items() if name.startswith(f"ctxneg-{length}-")]
+            self.assertEqual(len(cases), 4 if length == 0 else 10)
+            for name, (key, context, signed, signature) in cases:
+                with self.subTest(case=name):
+                    self.assertEqual((key, signature), (pk, sig))
+                    self.assertEqual(rows[name]["source"], "openssl" if name.endswith("-bound") else "derived")
+                    if name.endswith("-bound"):
+                        continue
+                    if len(context) <= 255:
+                        self.assertNotEqual(bytes((0, len(context))) + context + signed, encoded)
+                    self.assertFalse(rows[name]["expected"])
+                    self.assertFalse(verify_pure(key, context, signed, signature))
+                    supported = not context
+                    self.assertEqual(verify_arc(key, context, signed, signature), (supported, False))
+                    self.assertEqual(verify_draft(key, context, signed, signature), (supported, False))
+        for name in ("ctxneg-255-extended-00", "ctxneg-255-boundary-right"):
+            self.assertEqual(len(decode(rows[name])[1]), 256)
+
     def test_domain_negatives_have_valid_internal_signatures(self):
         pk, _, message, pure = decode(self.vectors["openssl-leading-zero"])
         payload = bytes.fromhex("0609608648016503040201") + sha256(message).digest()

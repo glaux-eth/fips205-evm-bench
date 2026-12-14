@@ -1,6 +1,6 @@
 # Benchmark reproduction
 
-Vectors: 106. Conformance comparisons: 954. Unexplained disagreements: 0.
+Vectors: 140. Conformance comparisons: 1260. Unexplained disagreements: 0.
 Foundry execution profiles included: prague, osaka. Python oracle and transport models included.
 
 Representative calldata and gas for the `openssl-message-32` fixture.

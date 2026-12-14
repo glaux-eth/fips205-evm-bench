@@ -184,12 +184,52 @@ def add_openssl(groups, oracle):
             empty.append(vector(f"module-{action}-{index}", "openssl", public, b"", digest, oracle.sign(secret, digest), True))
 
 
+def flip_bit(data, index):
+    return data[:index] + bytes((data[index] ^ 1,)) + data[index + 1:]
+
+
+def add_context_negatives(contextual, oracle):
+    """Context and message boundary mutations of Pure signatures over contexts of 0, 1, 32 and 255 bytes.
+
+    Keys come from fixed public seeds, so @noble/post-quantum and OpenSSL give byte-identical keys and
+    deterministic signatures. The rows match the published set at https://ethresear.ch/t/26423/2, where
+    `ours-ctx{n}-{case}` is `ctxneg-{n}-{case}` here.
+    """
+    message = bytes((7 * i + 3) % 256 for i in range(32))
+    for length in (0, 1, 32, 255):
+        seed = hashlib.sha512(f"ephemeral pq-measure slh corpus ctx{length}".encode()).digest()[:48]
+        pk, sk = oracle.keygen(seed)
+        ctx = bytes(0xA5 ^ i for i in range(length))
+        sig = oracle.sign(sk, message, ctx)
+
+        def add(case, context, signed, expected=False):
+            source = "openssl" if case == "bound" else "derived"
+            contextual.append(vector(f"ctxneg-{length}-{case}", source, pk, context, signed, sig, expected))
+
+        add("bound", ctx, message, True)
+        if not length:
+            add("inject-00", b"\0", message)
+            add("inject-01", b"\1", message)
+            add("prefix-as-message", b"", b"\0\0" + message)
+            continue
+        add("stripped", b"", message)
+        add("flip-first", flip_bit(ctx, 0), message)
+        add("flip-last", flip_bit(ctx, length - 1), message)
+        add("truncated", ctx[:-1], message)
+        add("extended-00", ctx + b"\0", message)
+        add("ctx-into-message", b"", ctx + message)
+        add("boundary-left", ctx[:-1], ctx[-1:] + message)
+        add("boundary-right", ctx + message[:1], message[1:])
+        add("length-byte-in-message", b"", bytes((length,)) + ctx + message)
+
+
 def generate():
     groups = {name: [] for name in GROUPS}
     with scratch_directory() as scratch:
         oracle = OpenSSLOracle(Path(scratch))
         add_acvp(groups, oracle)
         add_openssl(groups, oracle)
+        add_context_negatives(groups["pure-context"], oracle)
         for group in groups.values():
             for row in group:
                 pk, ctx, message, sig = decode(row)

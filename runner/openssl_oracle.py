@@ -45,6 +45,19 @@ class OpenSSLOracle:
             raise RuntimeError(result.stderr.decode(errors="replace").strip() or f"OpenSSL failed: {mode}")
         return result
 
+    def keygen(self, seed):
+        """Derive a key pair from the 48-byte FIPS 205 seed SK.seed || SK.prf || PK.seed."""
+        result = openssl(
+            "genpkey", "-algorithm", "SLH-DSA-SHA2-128s", "-pkeyopt", f"hexseed:{seed.hex()}", "-outform", "DER",
+        )
+        der = result.stdout
+        if result.returncode or len(der) != len(PRIVATE_PREFIX) + 64 or not der.startswith(PRIVATE_PREFIX):
+            raise RuntimeError(result.stderr.decode(errors="replace").strip() or "OpenSSL failed: genpkey")
+        sk = der[len(PRIVATE_PREFIX):]
+        if sk[:48] != seed:
+            raise RuntimeError("OpenSSL key does not encode the requested seed")
+        return sk[32:], sk
+
     def sign(self, sk, message, ctx=b"", *, internal=False):
         self.key.write_bytes(PRIVATE_PREFIX + sk)
         result = self.run("-sign", message, ctx, internal, "-pkeyopt", "deterministic:1")

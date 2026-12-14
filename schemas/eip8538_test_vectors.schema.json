@@ -8,14 +8,14 @@
     "schema": {"const": "eip8538_test_vectors/v1"},
     "eip": {"const": "EIP-8538"},
     "parameter_set": {"const": "SLH-DSA-SHA2-128s"},
-    "source_corpus_count": {"const": 106},
-    "exported_vector_count": {"const": 55},
+    "source_corpus_count": {"const": 140},
+    "exported_vector_count": {"const": 68},
     "caveat": {"const": "local differential corpus; native client gas pricing remains open"},
     "vectors": {
-      "description": "53 supported calls in corpus order followed by two supplemental controls. IDs are unique.",
+      "description": "66 supported calls in corpus order followed by two supplemental controls. IDs are unique.",
       "type": "array",
-      "minItems": 55,
-      "maxItems": 55,
+      "minItems": 68,
+      "maxItems": 68,
       "items": {"$ref": "#/$defs/vector"}
     }
   },
