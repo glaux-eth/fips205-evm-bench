@@ -13,13 +13,13 @@ from measure import payloads, transaction_gas, word
 from model_8538 import verify_raw
 
 OUTPUT = REPORTS / "eip8538_test_vectors.json"
-CORPUS_CALLS = 53
+CORPUS_CALLS = 66
 CONTROLS = ("raw-short-7887", "siggen-tg19-tc162")
 METADATA = {
     "schema": "eip8538_test_vectors/v1",
     "eip": "EIP-8538",
     "parameter_set": "SLH-DSA-SHA2-128s",
-    "source_corpus_count": 106,
+    "source_corpus_count": 140,
     "caveat": "local differential corpus; native client gas pricing remains open",
 }
 
@@ -37,6 +37,16 @@ DESCRIPTIONS = {
     "pure-prehash-payload": "Pure positive control over the same SHA-256 OID and digest.",
 }
 
+CONTEXT_NEGATIVES = {
+    "bound": "Empty-context positive control signed with a separate fixed-seed key.",
+    "prefix-as-message": "The Pure prefix 0x0000 is moved into the message of an empty-context signature.",
+    "stripped": "The signature binds a {}-byte context omitted from the call.",
+    "truncated": "The signature binds a {}-byte context and the call passes it with the last byte removed.",
+    "boundary-left": "The last byte of the {}-byte signed context is moved to the start of the message.",
+    "ctx-into-message": "The {}-byte signed context is moved into the message.",
+    "length-byte-in-message": "The context length byte and the {}-byte signed context are moved into the message.",
+}
+
 
 def describe(name):
     if name.startswith("sigver-"):
@@ -49,6 +59,9 @@ def describe(name):
     if name.startswith("module-"):
         _, action, signer = name.split("-")
         return f"Pure signature over the module {action} digest by signer {signer}."
+    if name.startswith("ctxneg-"):
+        _, size, case = name.split("-", 2)
+        return CONTEXT_NEGATIVES[case].format(size)
     if name.startswith("context-"):
         _, size, case = name.split("-")
         if case == "stripped":

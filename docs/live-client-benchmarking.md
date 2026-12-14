@@ -25,7 +25,7 @@ for case in vectors:
 
 Supply `call_precompile` from your harness and require a successful call. The wire bytes already contain `pk || sig || message`. For RPC, use `input` unchanged as `data` at `0x0000000000000000000000000000000000000014`. Arc uses the separate ABI export below. The `eip7623_floor_gas` field covers the standalone transaction calldata floor only. Native pricing remains open.
 
-For a 53-call benchmark pass, skip `category == "supplemental"`. Keep distinct IDs even when inputs match. The two extra controls are the valid 7,888-byte empty-message call shortened by one byte and NIST ACVP `siggen-tg19-tc162`. All supported ACVP verification cases in the corpus reject under empty-context Pure verification. The signing sample supplies a positive control.
+For a 66-call benchmark pass, skip `category == "supplemental"`. Keep distinct IDs even when inputs match. The two extra controls are the valid 7,888-byte empty-message call shortened by one byte and NIST ACVP `siggen-tg19-tc162`. All supported ACVP verification cases in the corpus reject under empty-context Pure verification. The signing sample supplies a positive control.
 
 ## Export the requests with adapter skips
 
@@ -74,7 +74,7 @@ PY
 | `ArcIPQ` | Selector `0xbf4db8ba` and ABI-encoded `(pk, message, sig)` at `0x1800000000000000000000000000000000000004` | Nonempty context |
 | `Draft8538Raw` | `pk[32] || sig[7856] || message` at the pinned SHA2-128s address `0x14` | Nonempty context or wrong key/signature size |
 
-Keep null rows as adapter skips with no native observation or gas. Never strip a context, repair a field or send an empty call in its place. An empty **message** still has a nonempty payload. Send every non-null input, including malformed Arc lengths with `expected_supported=false`. The current inventory yields 70 Arc calls and 53 draft calls per pass.
+Keep null rows as adapter skips with no native observation or gas. Never strip a context, repair a field or send an empty call in its place. An empty **message** still has a nonempty payload. Send every non-null input, including malformed Arc lengths with `expected_supported=false`. The current inventory yields 83 Arc calls and 66 draft calls per pass.
 
 ## Replay and compare
 
