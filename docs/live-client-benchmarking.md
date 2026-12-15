@@ -8,6 +8,12 @@ Use the same inputs and expected verdicts for a native `arc-node` build or an Et
 2. Record the client repository, commit, binary digest, build flags, launch command, chain ID, genesis hash, fork rules, precompile activation and gas schedule. Use a fixed post-activation block number and record its hash. For a binary harness, pin the equivalent state and fork configuration.
 3. Confirm the native handler is registered at the selected address. Disable any Solidity substitutes, fallback verifiers and state overrides. Record deviations from the pins, including an alternate draft address or revision.
 
+## Pinned wire and gas assumptions
+
+- **Arc bad lengths.** For the pinned Zero6 profile, a well-formed ABI request with a key length other than 32 bytes reverts with `Error("Invalid verifying key length")`. With a 32-byte key and a signature length other than 7,856 bytes it reverts with `Error("Invalid signature length")`. The client charges the base plus the rounded-up message-word tariff before the length checks. The local fixture uses its own `InvalidLength()` error and approximates the charge. From Zero9, the same native length reverts charge a 200-gas penalty. Record that fork separately. [Pinned Arc source](https://github.com/circlefin/arc-node/blob/69280c041718ae59a638fb4dd5744e70a12cf5b0/crates/pq-precompile/src/lib.rs)
+- **EIP-8538 failure output.** The export pins `c35f0ff6f5df37c5dbed8133adcd934f1d025ea6` from PR #12812. At this revision, the SHA2-128s handler at `0x14` expects `pk[32] || sig[7856] || message` and verifies Pure with an empty context. With sufficient gas, a raw input shorter than 7,888 bytes or a signature that fails verification returns successfully with a 32-byte big-endian zero word. A valid signature returns the word one. At exactly 7,888 bytes the message is empty. The pinned revision leaves the native base price open. [Pinned EIP-8538 draft](https://github.com/ethereum/EIPs/blob/c35f0ff6f5df37c5dbed8133adcd934f1d025ea6/EIPS/eip-8538.md)
+- **EIP-7623 envelope.** The export's floor assumes a standalone Ethereum transaction with the verifier payload as its entire calldata, no contract creation, and no access-list or authorization charges. With `T = zero_bytes + 4 × nonzero_bytes`, that floor is `21,000 + 10 × T`. Where net execution gas is known, the benchmark estimates the maximum of the floor and `21,000 + 4 × T + net_execution_gas`. A nested verifier call contributes to the outer transaction's execution gas and the floor uses the outer transaction's calldata. Applying this envelope to Arc is an Ethereum-format comparison. [EIP-7623](https://eips.ethereum.org/EIPS/eip-7623)
+
 ## Raw EIP-8538 vectors
 
 Use the [JSON export](../reports/eip8538_test_vectors.json) directly for a draft client harness or as parameters for `execution-spec-tests`. Run `python3 python/export_eip8538_vectors.py --check` to verify the pinned inputs, raw verdicts and file bytes. `make export-eip8538` rebuilds it with Python alone.
@@ -23,9 +29,9 @@ for case in vectors:
     assert call_precompile(0x14, data) == expected, case["id"]
 ```
 
-Supply `call_precompile` from your harness and require a successful call. The wire bytes already contain `pk || sig || message`. For RPC, use `input` unchanged as `data` at `0x0000000000000000000000000000000000000014`. Arc uses the separate ABI export below. The `eip7623_floor_gas` field covers the standalone transaction calldata floor only. Native pricing remains open.
+Supply `call_precompile` from your harness and require a successful call. For RPC, use `input` unchanged as `data` at `0x0000000000000000000000000000000000000014`. Arc uses the separate ABI export below.
 
-For a 66-call benchmark pass, skip `category == "supplemental"`. Keep distinct IDs even when inputs match. The two extra controls are the valid 7,888-byte empty-message call shortened by one byte and NIST ACVP `siggen-tg19-tc162`. All supported ACVP verification cases in the corpus reject under empty-context Pure verification. The signing sample supplies a positive control.
+For a 66-call benchmark pass, skip `category == "supplemental"`. Keep distinct IDs even when inputs match. The full export contains 62 distinct raw inputs across 68 calls. The two extra controls are the valid 7,888-byte empty-message call shortened by one byte and NIST ACVP `siggen-tg19-tc162`. The signing sample supplies a positive control. Locally context-stripped cases use `acvp-derived` provenance and carry the original ACVP ID in `derived_from`.
 
 ## Export the requests with adapter skips
 
@@ -92,7 +98,7 @@ First probe `openssl-message-65` and `message-65-last-bit`. Require a canonical 
 
 - **Binary harness.** Read one JSON line at a time, hex-decode `data` and dispatch through the client's precompile registry with the selected fork, address and gas budget. Capture the native status, output bytes and gas meter before and after the call. Calling a signature library directly bypasses wire decoding and charging.
 
-Compare by `(id, transport)`. A successful call must return exactly 32 bytes encoding unsigned 0 or 1. Compare `(true, word == 1)` with the two expected fields. A documented native length error for a malformed Arc request maps to `(false, false)`. Retain its status and revert data. A returned zero on that request is a support mismatch. Report missing handlers, empty or noncanonical returns, out-of-gas, unexpected reverts and RPC failures separately as errors. Never count them as matching invalid signatures. Report calls, skips, matches, mismatches and errors with the affected IDs.
+Compare by `(id, transport)`. A successful call must return exactly 32 bytes encoding unsigned 0 or 1. Compare `(true, word == 1)` with the two expected fields. For a malformed Arc request, require the pinned ABI error and map it to `(false, false)`. Retain its status and revert data. A returned zero on that request is a support mismatch. Record missing handlers, empty or noncanonical returns, out-of-gas, unexpected reverts and RPC failures as errors. Report calls, skips, matches, mismatches and errors with the affected IDs.
 
 ## Measure and publish native gas
 

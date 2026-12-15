@@ -25,3 +25,9 @@ jobs:
         run: forge build --use 0.8.28
       - name: Verify the corpus and run Prague, Osaka and Python checks
         run: make reproduce REGENERATE=0
+      - name: Verify upstream parity for both artifacts
+        run: |
+          python3 scripts/check_parity.py --out out
+          python3 scripts/check_parity.py --out out-osaka
+      - name: Check committed corpus and reports for drift
+        run: git diff --exit-code reports/ corpus/

@@ -1,5 +1,6 @@
 """Raw EIP-8538 SHA2-128s transport and Circle Arc Zero6 call model."""
 
+from corpus_io import load_pins
 from oracle import PK_BYTES, SIG_BYTES, verify_pure
 
 
@@ -13,7 +14,8 @@ def verify_raw(data):
 def arc_tariff(message_length):
     if message_length < 0:
         raise ValueError("negative message length")
-    return 230_000 + 6 * ((message_length + 31) // 32)
+    tariff = load_pins()["arc"]
+    return tariff["base_gas"] + tariff["gas_per_message_word"] * ((message_length + 31) // 32)
 
 
 def arc_supported(pk, ctx, sig):

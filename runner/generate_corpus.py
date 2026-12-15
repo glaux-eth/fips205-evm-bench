@@ -39,8 +39,10 @@ def unhex(value):
     return bytes.fromhex(value.removeprefix("0x"))
 
 
-def vector(name, source, pk, ctx, message, sig, expected):
+def vector(name, source, pk, ctx, message, sig, expected, *, derived_from=None):
     row = {"id": name, "source": source, "expected": expected}
+    if derived_from is not None:
+        row["derived_from"] = derived_from
     row.update({field: "0x" + value.hex() for field, value in zip(
         ("pk", "ctx", "message", "sig"), (pk, ctx, message, sig), strict=True,
     )})
@@ -72,14 +74,15 @@ def add_acvp(groups, oracle):
             if group == 19:
                 if ctx:
                     groups["pure-context"].append(vector(row["id"], "acvp", pk, ctx, message, sig, expected_internal))
-                    name = row["id"] + "-empty"
                 else:
-                    name = row["id"]
-                groups["pure-empty"].append(vector(name, "acvp", pk, b"", message, sig, expected_internal and not ctx))
+                    groups["pure-empty"].append(vector(row["id"], "acvp", pk, ctx, message, sig, expected_internal))
             else:
                 groups["domain-negatives"].append(vector(row["id"], "acvp", pk, ctx, message, sig, False))
-                if expected_internal and ctx:
-                    groups["domain-negatives"].append(vector(row["id"] + "-empty", "derived", pk, b"", message, sig, False))
+            if ctx and (group == 19 or expected_internal):
+                target = "pure-empty" if group == 19 else "domain-negatives"
+                groups[target].append(vector(
+                    row["id"] + "-empty", "acvp-derived", pk, b"", message, sig, False, derived_from=row["id"],
+                ))
 
 
 def keccak(data):

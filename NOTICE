@@ -3,7 +3,9 @@ FIPS 205 EVM benchmark kit
 This project's code is distributed under the MIT license. See LICENSE.
 
 src/vendor/GlauxSlhVerifier.sol is distributed under the MIT license and is
-vendored from glaux-eth/glaux at commit 90db430db3521b48f2356cbb3b94937825b2adbc.
+vendored from glaux-eth/slh-dsa-verifier v0.1.0 at commit
+6e7f3041a4d3f3f4678922d6614a0fb994044b42. Its 2,058-byte runtime matches
+glaux-eth/glaux v0.4.0 through v0.10.0 byte for byte.
 Its source SHA-256 is 671e2814d75c0f1e943a1473a84f9bd9f3cb60e45e8cb1db9849b1ea24cba357.
 
 The sample vectors under corpus/acvp/ come from NIST's ACVP-Server project.

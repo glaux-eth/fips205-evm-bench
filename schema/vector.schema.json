@@ -6,11 +6,26 @@
   "required": ["id", "source", "pk", "ctx", "message", "sig", "expected"],
   "properties": {
     "id": {"type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"},
-    "source": {"enum": ["acvp", "openssl", "derived"]},
+    "source": {"enum": ["acvp", "acvp-derived", "openssl", "derived"]},
+    "derived_from": {"type": "string", "pattern": "^sigver-tg[0-9]+-tc[0-9]+$"},
     "pk": {"type": "string", "pattern": "^0x(?:[0-9a-f]{2})*$"},
     "ctx": {"type": "string", "pattern": "^0x(?:[0-9a-f]{2})*$"},
     "message": {"type": "string", "pattern": "^0x(?:[0-9a-f]{2})*$"},
     "sig": {"type": "string", "pattern": "^0x(?:[0-9a-f]{2})*$"},
     "expected": {"type": "boolean"}
-  }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"source": {"const": "acvp-derived"}}},
+      "then": {
+        "required": ["derived_from"],
+        "properties": {"id": {"pattern": "^sigver-tg[0-9]+-tc[0-9]+-empty$"}, "ctx": {"const": "0x"}}
+      },
+      "else": {"not": {"required": ["derived_from"]}}
+    },
+    {
+      "if": {"properties": {"id": {"pattern": "^sigver-tg[0-9]+-tc[0-9]+-empty$"}}},
+      "then": {"properties": {"source": {"const": "acvp-derived"}}}
+    }
+  ]
 }

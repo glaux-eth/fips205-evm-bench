@@ -1,9 +1,12 @@
 {
-  "glaux": {
-    "repository": "glaux-eth/glaux",
-    "commit": "90db430db3521b48f2356cbb3b94937825b2adbc",
+  "verifier": {
+    "repository": "glaux-eth/slh-dsa-verifier",
+    "tag": "v0.1.0",
+    "commit": "6e7f3041a4d3f3f4678922d6614a0fb994044b42",
+    "upstream_path": "src/GlauxSlhVerifier.sol",
     "vendored_path": "src/vendor/GlauxSlhVerifier.sol",
-    "sha256": "671e2814d75c0f1e943a1473a84f9bd9f3cb60e45e8cb1db9849b1ea24cba357"
+    "sha256": "671e2814d75c0f1e943a1473a84f9bd9f3cb60e45e8cb1db9849b1ea24cba357",
+    "runtime_identical_in": {"repository": "glaux-eth/glaux", "from_tag": "v0.4.0", "through_tag": "v0.10.0"}
   },
   "acvp": {
     "repository": "usnistgov/ACVP-Server",

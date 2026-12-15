@@ -1,6 +1,14 @@
 # FIPS 205 EVM benchmark kit
 
-This kit compares three EVM transports for verifying FIPS 205 `SLH-DSA-SHA2-128s` signatures. It checks each transport against a shared corpus and accounts for the calldata bytes and execution gas of each verification path. The contracts are unaudited and intended for benchmarking and conformance testing. [FIPS 205 standard](https://doi.org/10.6028/NIST.FIPS.205)
+Two independent FIPS 205 `SLH-DSA-SHA2-128s` verifiers, a Python oracle and pure Solidity bytecode, agree across **140 vector entries representing 133 content-distinct inputs**. The kit also checks the Circle Arc ABI and EIP-8538 draft wire format with local models and simulations. The contracts are unaudited and intended for benchmarking and conformance testing. [FIPS 205 standard](https://doi.org/10.6028/NIST.FIPS.205)
+
+| Conformance basis | Rows | What produced the result |
+| --- | ---: | --- |
+| `executed` | 420 | The Python oracle and the sampled Solidity verifier on Prague and Osaka |
+| `replayed` | 447 | Arc fixture and draft simulation observations, and their Python model results. Arc length reverts have wire payloads and are included here. |
+| `adapter-declined` | 393 | Requests the adapter skipped before constructing a verifier payload |
+
+Zero rows disagree with their expected support and verdict. The `ctxneg-*` subset contains 31 distinct inputs across 34 entries. SHA-256 deduplication length-prefixes each field in `pk, ctx, m, sig` order to preserve boundary moves. The unframed hash `sha256(pk || ctx || m || sig)` yields 124 digests across the corpus and 23 in that subset. [Conformance report](reports/conformance.jsonl) · [Reproduction summary](reports/reproduction.md)
 
 | Transport | Input on the wire | FIPS 205 context | Bytes for a 32-byte message | Execution gas basis |
 | --- | --- | --- | ---: | --- |
@@ -8,11 +16,9 @@ This kit compares three EVM transports for verifying FIPS 205 `SLH-DSA-SHA2-128s
 | `ArcIPQ` | `verifySlhDsaSha2128s(pk, m, sig)` | Empty | 8,132 | Zero6 tariff of `230,000 + 6 × ceil(len(m) / 32)`, equal to `230,006` for a 32-byte message |
 | `Draft8538Raw` | `pk || sig || m` | Empty | 7,920 | Local Solidity simulation. The draft leaves the native base tariff open. |
 
-The table uses a 32-byte public key, a 7,856-byte signature, and an empty context for all three transports. The counts apply to the verifier inputs, excluding any outer adapter wrapper. The raw input has no selector, padding, or length words and returns a 32-byte word containing `1` or `0`. The pinned EIP-8538 draft, previously numbered 8800, proposes `0x14` for SHA2-128s and `0x15` for SHA2-192s. The adapter takes a configurable target for local simulation. [Arc precompile source](https://github.com/circlefin/arc-node/blob/69280c041718ae59a638fb4dd5744e70a12cf5b0/crates/pq-precompile/src/lib.rs) · [EIP-8538 proposal](https://github.com/ethereum/EIPs/pull/12812/files)
+The table uses a 32-byte public key, a 7,856-byte signature, and an empty context for all three transports. The counts apply to the verifier inputs, excluding any outer adapter wrapper. The pinned EIP-8538 draft, previously numbered 8800, proposes `0x14` for SHA2-128s and `0x15` for SHA2-192s. The adapter takes a configurable target for local simulation. [Arc precompile source](https://github.com/circlefin/arc-node/blob/69280c041718ae59a638fb4dd5744e70a12cf5b0/crates/pq-precompile/src/lib.rs) · [Pinned EIP-8538 draft](https://github.com/ethereum/EIPs/blob/c35f0ff6f5df37c5dbed8133adcd934f1d025ea6/EIPS/eip-8538.md)
 
-`GlauxPure` uses the standalone Solidity `GlauxSlhVerifier` as its baseline. Its `2,058 B` runtime has no storage and calls only the SHA-256 precompile, giving it a focused audit scope covering Pure SLH-DSA-SHA2-128s verification. [glaux-eth/slh-dsa-verifier](https://github.com/glaux-eth/slh-dsa-verifier)
-
-The Glaux reference smart account (`v0.6.0`) uses the same byte-identical verifier for dormant post-quantum reserves, migration through `MIGRA`, and native `n = 0` PQ-only accounts. [glaux-eth/glaux](https://github.com/glaux-eth/glaux)
+`GlauxPure` vendors `glaux-eth/slh-dsa-verifier` `v0.1.0` at commit `6e7f3041a4d3f3f4678922d6614a0fb994044b42`. Its 2,058-byte runtime matches `glaux-eth/glaux` `v0.4.0` through `v0.10.0` byte for byte, has no storage and calls only the SHA-256 precompile. The Prague and Osaka runs check the source SHA-256 and exact runtime Keccak-256. [Standalone release](https://github.com/glaux-eth/slh-dsa-verifier/releases/tag/v0.1.0) · [Glaux releases](https://github.com/glaux-eth/glaux/releases) · [Parity lock](parity.lock.json)
 
 ## Circle Arc adapter and module
 
@@ -28,29 +34,37 @@ Use Python 3.10 or later, Foundry 1.7.1, and Solidity 0.8.28. Run `forge build -
 make reproduce
 ```
 
-The entry point verifies the corpus inventory, runs the Foundry and Python checks, and writes these reports. By default it re-signs and compares fixtures only when OpenSSL supports SLH-DSA, and prints `SKIPPED` otherwise. Use `make reproduce REGENERATE=1` to require regeneration, or `make reproduce REGENERATE=0` to check the checked-in corpus without re-signing fixtures. `ForkProbeTest` detects the executed hardfork at runtime from CLZ (EIP-7939) and the MODEXP length bound (EIP-7823). The runners reject a Prague or Osaka log whose detected fork differs from its profile.
+The entry point verifies the corpus inventory, runs the Foundry and Python checks, and writes these reports. By default it re-signs and compares fixtures only when OpenSSL supports SLH-DSA, and prints `SKIPPED` otherwise. Use `make reproduce REGENERATE=1` to require regeneration, or `make reproduce REGENERATE=0` to check the checked-in corpus without re-signing fixtures. Both Foundry profiles use `isolate = true`. `ForkProbeTest` detects the executed hardfork at runtime from CLZ (EIP-7939) and the MODEXP length bound (EIP-7823). The runners require both logs and check the detected fork and the complete sample inventory in each. CI checks that reproduction leaves the committed corpus and reports byte-for-byte unchanged.
 
 | Report | Contents |
 | --- | --- |
-| `reports/conformance.jsonl` | Vector verdicts and transport support, with zero unexplained disagreements required |
+| `reports/conformance.jsonl` | Vector verdicts, transport support and observation basis |
 | `reports/gas.csv` | Calldata size and composition, execution gas where available, and EIP-7623 costs |
-| `reports/reproduction.md` | Reproduction details and the sources of the gas results |
+| `reports/reproduction.md` | Conformance counts, execution gas distributions and representative transaction estimates |
+| `reports/eip8538_test_vectors.json` | Raw calls, provenance, expected return words and calldata floors for the pinned draft |
 
-The corpus combines NIST ACVP verification samples, deterministic OpenSSL signatures, and malformed inputs. The empty-context corpus includes empty-context projections of the NIST Pure group. The context corpus retains each original nonempty-context case. It covers Pure signing with empty and nonempty contexts, internal and prehash domain mismatches, and the module's v2 action digests. The `ctxneg-*` rows in the context corpus sign under fixed-seed keys with contexts of 0, 1, 32 and 255 bytes, then move only the context and message boundary: stripped, first or last bit flipped, truncated, extended by `0x00`, moved into the message, shifted by one byte in either direction, or carried into the message with its length byte. The empty-context key adds one-byte injected contexts and the Pure prefix moved into the message. They match the 34-vector Noble-signed [`pq-measure` corpus artifact](https://github.com/siriusthemaster/pq-measure/blob/23769305ac8707866a084b3a59a48a2cf0d2224e/slh/corpus/context-negatives.json) byte for byte (the accompanying [forum summary](https://ethresear.ch/t/26423/2) lists different context lengths). The signing material published with the sample vectors is for testing only. The module fixture uses a deterministic account and deployment address so both action digests can be reproduced off-chain. [Corpus inventory](corpus/SHA256SUMS) · [Upstream pins](pins.lock.json)
+The corpus combines NIST ACVP verification samples, deterministic OpenSSL signatures and malformed inputs. The context corpus retains the original nonempty-context Pure cases. Locally stripped cases carry `source: "acvp-derived"` and a `derived_from` ACVP case ID. The corpus also covers internal and prehash domain mismatches and the module's v2 action digests. The `ctxneg-*` rows use fixed-seed keys and contexts of 0, 1, 32 and 255 bytes. Negative cases alter context bytes, move bytes across the context and message boundary, or move the Pure prefix into the message. Two cases extend the context to 256 bytes and exercise the length guard. The `ctxneg-*` inputs match the 34-vector Noble-signed corpus artifact. The module fixture uses a deterministic account and deployment address so both action digests can be reproduced off-chain. [Corpus inventory](corpus/SHA256SUMS) · [Upstream pins](pins.lock.json) · [`pq-measure` corpus artifact](https://github.com/siriusthemaster/pq-measure/blob/23769305ac8707866a084b3a59a48a2cf0d2224e/slh/corpus/context-negatives.json)
 
 ## EIP-8538 test vectors
 
 [Download the JSON vectors](reports/eip8538_test_vectors.json) · [JSON Schema](schemas/eip8538_test_vectors.schema.json) · [Replay instructions](docs/live-client-benchmarking.md#raw-eip-8538-vectors)
 
-For client tests and `execution-spec-tests` parametrization, pass each `input` directly to the draft precompile and compare the full 32-byte return value with `expected_output`. The first 66 calls follow the 140-row corpus in runner order. Two `supplemental` controls cover a 7,887-byte short call and a positive NIST ACVP signing sample. The file contains raw calls and expected results. A state test supplies its own fork, transaction and gas budget.
+For client tests and `execution-spec-tests` parametrization, pass each `input` directly to the draft precompile and compare the full 32-byte return value with `expected_output`. The export has **62 distinct raw inputs across 68 calls**. The first 66 calls follow the corpus in runner order. Two `supplemental` controls cover a 7,887-byte short call and a positive NIST ACVP signing sample. The export records the `draft_commit`. A state test supplies its own fork, transaction and gas budget.
 
-Regenerate with `make export-eip8538` using Python 3.10+ and the pinned files. Run `python3 python/export_eip8538_vectors.py --check` to check for drift without rewriting the report. CI runs this check during `make reproduce`.
+Regenerate with `make export-eip8538` using Python 3.10+ and the pinned files. Run `python3 python/export_eip8538_vectors.py --check` to check for drift without rewriting the report.
 
 ## Interpreting the results
 
-Foundry executes the Solidity verifier and the local Arc and draft simulations. The Arc simulation uses Solidity-verified fixtures and charges a local approximation of the published Zero6 tariff. The Python model calculates that tariff exactly. The draft simulation uses Solidity verification behind a raw ABI. These results cover the pinned source, local simulation, and accounting model. Live execution on an `arc-node` binary and a native Ethereum draft implementation remain outside the benchmark.
+On both forks, `openssl-message-32` uses **826,860 gas** in the Solidity verifier frame. The table covers all measured corpus entries that reach full SLH-DSA verification. The highest-cost sample, `ctxneg-0-inject-01`, reaches the root comparison and rejects. [Gas report](reports/gas.csv)
 
-For standalone transaction estimates, the EIP-7623 floor uses `T = zero_bytes + 4 × nonzero_bytes` and takes `max(21,000 + 4 × T + net_execution_gas, 21,000 + 10 × T)`. A verifier called from another contract contributes execution gas to that transaction. The floor applies to the transaction's full calldata. [EIP-7623](https://eips.ethereum.org/EIPS/eip-7623)
+| Solidity verification on each fork | Samples | Min | Median | Mean | Max |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Accepted signatures | 27 | 758,525 | 831,645 | 828,233.0 | 880,420 |
+| All full verifications, including rejections | 113 | 758,525 | 828,782 | 827,539.3 | 885,463 |
+
+The Arc simulation replays Solidity-verified fixtures and approximates the published Zero6 tariff. At the pinned Arc revision, well-formed ABI calls with a wrong key or signature length revert with `Error(string)` after the Zero6 base and message charge, and the adapter records `(false, false)`. The pinned EIP-8538 draft returns a successful 32-byte zero word for raw input below 7,888 bytes or signatures that fail verification. Its native base price is unspecified at that revision. [Live client assumptions](docs/live-client-benchmarking.md#pinned-wire-and-gas-assumptions)
+
+For a standalone Ethereum transaction that uses the verifier payload as its entire calldata, the estimate applies EIP-7623 with `T = zero_bytes + 4 × nonzero_bytes` and takes `max(21,000 + 4 × T + net_execution_gas, 21,000 + 10 × T)`. For calls routed through a contract, use the outer transaction's full calldata and include execution in that transaction's gas calculation. Arc estimates use the same Ethereum envelope for comparison. [EIP-7623](https://eips.ethereum.org/EIPS/eip-7623)
 
 ### EIP-8538 / EIP-8800 edge cases
 
@@ -62,10 +76,11 @@ Each vector's `expected` field gives the Pure verdict. The [conformance report](
 | Context of 256 bytes | Extending the valid 255-byte context by one byte tests accidental truncation. `GlauxPure` rejects it and both empty-context adapters decline it. |
 | Internal and prehash signatures | Algorithm 20 verifies the original signed bytes. Pure verification (Algorithm 24) rejects signatures made over the raw message or with the context length omitted. The SHA-256 pair holds the OID and digest fixed and changes only the domain byte between Pure and HashSLH-DSA (Algorithm 25). |
 | 31/33-byte keys and 7,855/7,857-byte signatures | `GlauxPure` returns false. The Arc simulation reverts on malformed ABI fields and the draft adapter declines them before packing. Two cases shift the field boundary while preserving a valid raw byte string. |
+| 32-byte key with a changed `PK.root` | A separate Python and Foundry regression flips the last bit of the root of `openssl-message-32` and checks rejection with the original seed, message and signature. |
 | Empty, 65-byte and 1,024-byte messages | All transports accept the signed messages and reject a flipped bit in the empty message's signature or the final byte of either longer message. |
 
 The [live client benchmarking guide](docs/live-client-benchmarking.md) exports the same inputs for a native client and explains how to report its verdicts and gas separately.
 
 [License](LICENSE) · [Notices](NOTICE) · [Security reporting](SECURITY.md)
 
-Author: Samuele Martinalli ([@bernalli](https://github.com/bernalli))
+Author Samuele Martinalli ([@bernalli](https://github.com/bernalli)). Contact `glaux-eth@protonmail.com`.
