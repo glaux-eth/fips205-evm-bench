@@ -9,16 +9,16 @@
     "eip": {"const": "EIP-8538"},
     "draft_commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
     "parameter_set": {"const": "SLH-DSA-SHA2-128s"},
-    "source_corpus_count": {"const": 140},
-    "source_corpus_distinct_input_count": {"const": 133},
-    "exported_vector_count": {"const": 68},
-    "exported_distinct_call_count": {"const": 62},
+    "source_corpus_count": {"const": 170},
+    "source_corpus_distinct_input_count": {"const": 163},
+    "exported_vector_count": {"const": 98},
+    "exported_distinct_call_count": {"const": 92},
     "caveat": {"const": "local differential corpus; native client gas pricing remains open"},
     "vectors": {
-      "description": "66 supported calls in corpus order followed by two supplemental controls. IDs are unique.",
+      "description": "96 supported calls in corpus order followed by two supplemental controls. IDs are unique.",
       "type": "array",
-      "minItems": 68,
-      "maxItems": 68,
+      "minItems": 98,
+      "maxItems": 98,
       "items": {"$ref": "#/$defs/vector"}
     }
   },

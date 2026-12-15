@@ -13,14 +13,14 @@ from measure import payloads, transaction_gas, word
 from model_8538 import verify_raw
 
 OUTPUT = REPORTS / "eip8538_test_vectors.json"
-CORPUS_CALLS = 66
+CORPUS_CALLS = 96
 CONTROLS = ("raw-short-7887", "siggen-tg19-tc162")
 METADATA = {
     "schema": "eip8538_test_vectors/v1",
     "eip": "EIP-8538",
     "draft_commit": load_pins()["draft_8538"]["commit"],
     "parameter_set": "SLH-DSA-SHA2-128s",
-    "source_corpus_count": 140,
+    "source_corpus_count": 170,
     "caveat": "local differential corpus; native client gas pricing remains open",
 }
 
@@ -62,6 +62,11 @@ def describe(name):
     if name.startswith("module-"):
         _, action, signer = name.split("-")
         return f"Pure signature over the module {action} digest by signer {signer}."
+    if name.startswith("flip-pk-"):
+        half, end = name.removeprefix("flip-pk-").split("-")
+        return f"Valid signature, last bit flipped in the {end} byte of PK.{half}."
+    if name.startswith("flip-sig-"):
+        return f"One bit flipped in the last byte of signature element {name.removeprefix('flip-sig-')}."
     if name.startswith("ctxneg-"):
         _, size, case = name.split("-", 2)
         return CONTEXT_NEGATIVES[case].format(size)
@@ -171,7 +176,7 @@ def validate_export(document):
     if any(document[k] != v or type(document[k]) is not type(v) for k, v in METADATA.items()):
         raise ValueError("invalid export metadata")
     distinct_inputs = document["source_corpus_distinct_input_count"]
-    if type(distinct_inputs) is not int or distinct_inputs != 133:
+    if type(distinct_inputs) is not int or distinct_inputs != 163:
         raise ValueError("invalid distinct corpus input count")
     vectors = document["vectors"]
     count = document["exported_vector_count"]
@@ -206,7 +211,7 @@ def validate_export(document):
     if verdicts != {True, False}:
         raise ValueError("expected both positive and negative vectors")
     distinct_calls = document["exported_distinct_call_count"]
-    if type(distinct_calls) is not int or distinct_calls != len(inputs) or distinct_calls != 62:
+    if type(distinct_calls) is not int or distinct_calls != len(inputs) or distinct_calls != 92:
         raise ValueError("invalid distinct exported call count")
 
 

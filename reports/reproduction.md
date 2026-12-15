@@ -1,9 +1,9 @@
 # Benchmark reproduction
 
-The Python oracle and Solidity verifier agree across 140 vector entries representing 133 content-distinct inputs. The context-boundary subset contains 31/34 distinct inputs.
-Tuple hashes length-prefix each field in `pk, ctx, m, sig` order. Unframed `sha256(pk || ctx || m || sig)` yields 124 digests overall and 23 for the context-boundary subset.
+The Python oracle and Solidity verifier agree across 170 vector entries representing 163 content-distinct inputs. The context-boundary subset contains 31/34 distinct inputs.
+Tuple hashes length-prefix each field in `pk, ctx, m, sig` order. Unframed `sha256(pk || ctx || m || sig)` yields 154 digests overall and 23 for the context-boundary subset.
 
-The report contains 420 executed, 447 replayed, 393 adapter-declined rows and 0 unexplained disagreements.
+The report contains 510 executed, 627 replayed, 393 adapter-declined rows and 0 unexplained disagreements.
 Executed rows cover the Python oracle and the sampled Solidity verifier on Prague and Osaka. Replayed rows cover the Arc fixture/model and draft simulation/model. Adapter-declined rows have no wire payload.
 
 Solidity execution gas across accepted signatures and across all full verifications, including rejections.
@@ -12,9 +12,9 @@ Each vector ID contributes one sample per fork. Full verifications have correctl
 | Fork | Verdicts | Samples | Min | Median | Mean | Max |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | prague | Accepted | 27 | 758,525 | 831,645.0 | 828,233.0 | 880,420 |
-| prague | All full verifications | 113 | 758,525 | 828,782.0 | 827,539.3 | 885,463 |
+| prague | All full verifications | 143 | 758,525 | 826,860.0 | 825,829.3 | 895,170 |
 | osaka | Accepted | 27 | 758,525 | 831,645.0 | 828,233.0 | 880,420 |
-| osaka | All full verifications | 113 | 758,525 | 828,782.0 | 827,539.3 | 885,463 |
+| osaka | All full verifications | 143 | 758,525 | 826,860.0 | 825,829.3 | 895,170 |
 
 Representative calldata and gas for the `openssl-message-32` fixture.
 

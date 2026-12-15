@@ -25,7 +25,7 @@ class BenchTests(unittest.TestCase):
         verify_inventory()
         counts = Counter(group for group, _ in corpus_vectors())
         self.assertEqual(set(counts), {"pure-empty", "pure-context", "domain-negatives", "malformed"})
-        self.assertEqual(input_counts(list(self.vectors.values())), (140, 133, 124))
+        self.assertEqual(input_counts(list(self.vectors.values())), (170, 163, 154))
         boundary = [row for name, row in self.vectors.items() if name.startswith("ctxneg-")]
         self.assertEqual(input_counts(boundary), (34, 31, 23))
         for count in (0, 1, 31, 32, 33, 64, 65, 1024):
