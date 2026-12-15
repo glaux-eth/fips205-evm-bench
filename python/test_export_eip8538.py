@@ -13,8 +13,11 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-import export_eip8538_vectors as exporter
-from corpus_io import REPORTS, ROOT, corpus_vectors, decode, read_acvp
+if __package__:
+    from . import export_eip8538_vectors as exporter
+else:
+    import export_eip8538_vectors as exporter
+from corpus_io import REPORTS, ROOT, corpus_vectors, decode, load_pins, read_acvp
 
 
 def wire(vector):
@@ -53,6 +56,8 @@ class ExportTests(unittest.TestCase):
             if "const" in rule:
                 self.assertEqual(self.document[key], rule["const"])
         self.assertEqual(len(self.vectors), self.document["exported_vector_count"])
+        self.assertEqual(self.document["draft_commit"], load_pins()["draft_8538"]["commit"])
+        self.assertEqual(len({wire(v) for v in self.vectors}), self.document["exported_distinct_call_count"])
         self.assertEqual(len(self.by_id), len(self.vectors))
         self.assertEqual({v["expected_valid"] for v in self.vectors}, {True, False})
         spec = schema["$defs"]["vector"]
@@ -72,10 +77,15 @@ class ExportTests(unittest.TestCase):
                 provenance = v["provenance"]
                 rules = fields["provenance"]["properties"]
                 self.assertIn(provenance["source"], rules["source"]["enum"])
-                if v["id"].startswith("sig"):
+                if provenance["source"] == "acvp":
                     ref = provenance["acvp_ref"]
                     self.assertRegex(ref, rules["acvp_ref"]["pattern"])
-                    self.assertEqual(ref, v["id"].removesuffix("-empty"))
+                    self.assertEqual(ref, v["id"])
+                elif provenance["source"] == "acvp-derived":
+                    ref = provenance["derived_from"]
+                    self.assertRegex(ref, rules["derived_from"]["pattern"])
+                    self.assertEqual(ref + "-empty", v["id"])
+                    self.assertNotIn("acvp_ref", provenance)
                 else:
                     self.assertEqual(set(provenance), {"source"})
         exporter.validate_export(self.document)
@@ -93,6 +103,7 @@ class ExportTests(unittest.TestCase):
             self.assertEqual(wire(v), pk + signature + message)
             self.assertEqual(v["category"], group)
             self.assertEqual(v["provenance"]["source"], row["source"])
+            self.assertEqual(v["provenance"].get("derived_from"), row.get("derived_from"))
             self.assertEqual(v["expected_valid"], row["expected"])
         self.assertEqual(len(supported), 66)
         self.assertEqual([v["id"] for v in self.vectors[:66]], supported)

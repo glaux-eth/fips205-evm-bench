@@ -24,7 +24,7 @@ contract WireMeter is CommonBase {
     }
 }
 
-contract AdaptersTest is CorpusTest {
+abstract contract AdapterTestBase is CorpusTest {
     ISlhVerifier internal solidityVerifier;
     ArcZero6Fixture internal arcTarget;
     Draft8538Fixture internal rawTarget;
@@ -42,7 +42,52 @@ contract AdaptersTest is CorpusTest {
         draft = new Draft8538Raw(address(rawTarget));
         meter = new WireMeter();
     }
+}
 
+contract AdapterEdgeCasesTest is AdapterTestBase {
+    function testWireSizesAndRawTruncation() external {
+        Vector memory v = fixture("pure-empty", "openssl-message-32");
+        assertEq(abi.encodeCall(ISlhVerifier.verifyPure, (v.pk, v.ctx, v.message, v.sig)).length, 8196);
+        assertEq(abi.encodeCall(IArcSlhPrecompile.verifySlhDsaSha2128s, (v.pk, v.message, v.sig)).length, 8132);
+        assertEq(abi.encodePacked(v.pk, v.sig, v.message).length, 7920);
+        assertEq(address(solidityVerifier).code.length, 2058);
+        assertEq(address(solidityVerifier).codehash, 0xe12f569992d5fe0c2c122e12f661ee1af45c14df882f3c4f37258f42b4207039);
+
+        bytes memory truncated = new bytes(7887);
+        (bool ok, bytes memory result) = address(rawTarget).staticcall(truncated);
+        assertTrue(ok);
+        assertEq(result, abi.encode(false));
+    }
+
+    function testRejectSameLengthPublicKeyRootMutation() external {
+        Vector memory v = fixture("pure-empty", "openssl-message-32");
+        v.pk[31] ^= 0x01;
+        v.expected = false;
+        register(arcTarget, solidityVerifier, v);
+        assertFalse(glaux.verifyPure(v.pk, v.ctx, v.message, v.sig));
+        (bool supported, bool valid) = arc.verify(v.pk, v.ctx, v.message, v.sig);
+        assertTrue(supported);
+        assertFalse(valid);
+        (supported, valid) = draft.verify(v.pk, v.ctx, v.message, v.sig);
+        assertTrue(supported);
+        assertFalse(valid);
+    }
+
+    function testEmptyAccountAndNonCanonicalReturnAreUnsupported() external {
+        Vector memory v = fixture("pure-empty", "openssl-message-32");
+        vm.etch(ARC_SLH_PRECOMPILE, "");
+        (bool supported, bool valid) = arc.verify(v.pk, v.ctx, v.message, v.sig);
+        assertFalse(supported || valid);
+        vm.etch(ARC_SLH_PRECOMPILE, hex"60025f5260205ff3"); // Returns word 2.
+        (supported, valid) = arc.verify(v.pk, v.ctx, v.message, v.sig);
+        assertFalse(supported || valid);
+        vm.etch(address(rawTarget), hex"60015f5260405ff3"); // Returns 64 bytes.
+        (supported, valid) = draft.verify(v.pk, v.ctx, v.message, v.sig);
+        assertFalse(supported || valid);
+    }
+}
+
+contract AdaptersTest is AdapterTestBase {
     function testPureEmptyCorpus() external {
         checkCorpus("pure-empty");
     }
@@ -57,32 +102,6 @@ contract AdaptersTest is CorpusTest {
 
     function testMalformedCorpus() external {
         checkCorpus("malformed");
-    }
-
-    function testWireSizesAndRawTruncation() external {
-        Vector memory v = fixture("pure-empty", "openssl-message-32");
-        assertEq(abi.encodeCall(ISlhVerifier.verifyPure, (v.pk, v.ctx, v.message, v.sig)).length, 8196);
-        assertEq(abi.encodeCall(IArcSlhPrecompile.verifySlhDsaSha2128s, (v.pk, v.message, v.sig)).length, 8132);
-        assertEq(abi.encodePacked(v.pk, v.sig, v.message).length, 7920);
-        assertEq(address(solidityVerifier).code.length, 2058);
-
-        bytes memory truncated = new bytes(7887);
-        (bool ok, bytes memory result) = address(rawTarget).staticcall(truncated);
-        assertTrue(ok);
-        assertEq(result, abi.encode(false));
-    }
-
-    function testEmptyAccountAndNonCanonicalReturnAreUnsupported() external {
-        Vector memory v = fixture("pure-empty", "openssl-message-32");
-        vm.etch(ARC_SLH_PRECOMPILE, "");
-        (bool supported, bool valid) = arc.verify(v.pk, v.ctx, v.message, v.sig);
-        assertFalse(supported || valid);
-        vm.etch(ARC_SLH_PRECOMPILE, hex"60025f5260205ff3"); // Returns word 2.
-        (supported, valid) = arc.verify(v.pk, v.ctx, v.message, v.sig);
-        assertFalse(supported || valid);
-        vm.etch(address(rawTarget), hex"60015f5260405ff3"); // Returns 64 bytes.
-        (supported, valid) = draft.verify(v.pk, v.ctx, v.message, v.sig);
-        assertFalse(supported || valid);
     }
 
     function checkCorpus(string memory group) internal {
@@ -102,9 +121,10 @@ contract AdaptersTest is CorpusTest {
     }
 
     function checkPure(Vector memory v) internal view {
-        assertEq(glaux.verifyPure(v.pk, v.ctx, v.message, v.sig), v.expected, v.id);
+        bool valid = glaux.verifyPure(v.pk, v.ctx, v.message, v.sig);
+        assertEq(valid, v.expected, v.id);
         bytes memory input = abi.encodeCall(ISlhVerifier.verifyPure, (v.pk, v.ctx, v.message, v.sig));
-        measure(v, "GlauxPure", address(solidityVerifier), input, true, v.expected);
+        measure(v, "GlauxPure", address(solidityVerifier), input, true, valid);
     }
 
     function checkArc(Vector memory v) internal {
@@ -135,16 +155,27 @@ contract AdaptersTest is CorpusTest {
         string memory transport,
         address target,
         bytes memory input,
-        bool supported,
-        bool valid
+        bool adapterSupported,
+        bool adapterValid
     ) internal view {
+        bool supported;
+        bool valid;
         uint256 execution;
         if (input.length != 0) {
             (bool ok, bytes memory result, uint256 gasUsed) = meter.sample(target, input);
             execution = gasUsed;
-            assertEq(ok, supported, v.id);
-            if (ok) assertEq(result, abi.encode(valid), v.id);
+            if (ok) {
+                assertEq(result.length, 32, v.id);
+                uint256 verdict = abi.decode(result, (uint256));
+                assertLt(verdict, 2, v.id);
+                supported = true;
+                valid = verdict == 1;
+            } else {
+                assertEq(result, abi.encodeWithSelector(ArcZero6Fixture.InvalidLength.selector), v.id);
+            }
         }
+        assertEq(supported, adapterSupported, v.id);
+        assertEq(valid, adapterValid, v.id);
         console2.log(
             string.concat(
                 "BENCH ",

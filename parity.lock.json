@@ -1,0 +1,18 @@
+{
+  "upstream_repo": "glaux-eth/slh-dsa-verifier",
+  "upstream_tag": "v0.1.0",
+  "upstream_commit": "6e7f3041a4d3f3f4678922d6614a0fb994044b42",
+  "upstream_source_path": "src/GlauxSlhVerifier.sol",
+  "source_path": "src/vendor/GlauxSlhVerifier.sol",
+  "source_sha256": "671e2814d75c0f1e943a1473a84f9bd9f3cb60e45e8cb1db9849b1ea24cba357",
+  "compiler": {
+    "solc": "0.8.28+commit.7893614a",
+    "via_ir": false,
+    "evm_version": "prague",
+    "optimizer": true,
+    "optimizer_runs": 10000,
+    "bytecode_hash": "none"
+  },
+  "runtime_bytes": 2058,
+  "runtime_keccak": "0xe12f569992d5fe0c2c122e12f661ee1af45c14df882f3c4f37258f42b4207039"
+}

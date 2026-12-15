@@ -8,7 +8,7 @@ from pathlib import Path
 
 # The runner scripts import one another as top-level modules.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "runner"))
-from corpus_io import GROUPS, REPORTS, corpus_vectors, read_acvp, verify_inventory
+from corpus_io import GROUPS, REPORTS, corpus_vectors, input_counts, load_pins, read_acvp, sha256, verify_inventory
 from measure import payloads, transaction_gas, word
 from model_8538 import verify_raw
 
@@ -18,6 +18,7 @@ CONTROLS = ("raw-short-7887", "siggen-tg19-tc162")
 METADATA = {
     "schema": "eip8538_test_vectors/v1",
     "eip": "EIP-8538",
+    "draft_commit": load_pins()["draft_8538"]["commit"],
     "parameter_set": "SLH-DSA-SHA2-128s",
     "source_corpus_count": 140,
     "caveat": "local differential corpus; native client gas pricing remains open",
@@ -51,6 +52,8 @@ CONTEXT_NEGATIVES = {
 def describe(name):
     if name.startswith("sigver-"):
         interface = {"tg19": "Pure", "tg20": "HashSLH-DSA", "tg31": "internal"}[name.split("-")[1]]
+        if name.endswith("-empty"):
+            return f"Locally stripped context from a NIST ACVP {interface} case, checked as Pure."
         return f"NIST ACVP {interface} case checked as Pure with empty context."
     if name.startswith("openssl-message-"):
         return f"Pure signature over a {name.split('-')[-1]}-byte message."
@@ -70,20 +73,20 @@ def describe(name):
     return DESCRIPTIONS[name]
 
 
-def provenance(name, source):
-    if source not in ("acvp", "openssl", "derived"):
-        raise ValueError(f"{name}: invalid source")
-    if name.startswith(("sigver-", "siggen-")):
-        ref = name.removesuffix("-empty")
-        if not re.fullmatch(r"sig(gen|ver)-tg[0-9]+-tc[0-9]+", ref) or source == "openssl":
-            raise ValueError(f"{name}: invalid ACVP reference")
-        return {"source": source, "acvp_ref": ref}
-    if source == "acvp":
-        raise ValueError(f"{name}: missing ACVP reference")
-    return {"source": source}
+def provenance(name, source, derived_from=None):
+    if source == "acvp-derived":
+        if (type(derived_from) is str and re.fullmatch(r"sigver-tg[0-9]+-tc[0-9]+", derived_from)
+                and name == derived_from + "-empty"):
+            return {"source": source, "derived_from": derived_from}
+    elif derived_from is None:
+        if source == "acvp" and re.fullmatch(r"sig(gen|ver)-tg[0-9]+-tc[0-9]+", name):
+            return {"source": source, "acvp_ref": name}
+        if source in ("openssl", "derived") and not name.startswith(("sigver-", "siggen-")):
+            return {"source": source}
+    raise ValueError(f"{name}: invalid provenance")
 
 
-def make_vector(name, category, description, data, valid, source):
+def make_vector(name, category, description, data, valid, origin):
     return {
         "id": name,
         "category": category,
@@ -93,21 +96,23 @@ def make_vector(name, category, description, data, valid, source):
         "expected_output": "0x" + word(valid).hex(),
         "expected_valid": valid,
         "eip7623_floor_gas": transaction_gas(data, 0)[2],
-        "provenance": provenance(name, source),
+        "provenance": origin,
     }
 
 
 def build_export():
     verify_inventory()
     rows = list(corpus_vectors())
-    if len(rows) != METADATA["source_corpus_count"]:
+    entries, distinct_inputs, _ = input_counts([row for _, row in rows])
+    if entries != METADATA["source_corpus_count"]:
         raise ValueError("unexpected source corpus count")
     vectors = []
     for group, row in rows:
         data = payloads(row)["Draft8538Raw"]
         if data:
             name = row["id"]
-            vectors.append(make_vector(name, group, describe(name), data, row["expected"], row["source"]))
+            origin = provenance(name, row["source"], row.get("derived_from"))
+            vectors.append(make_vector(name, group, describe(name), data, row["expected"], origin))
     if len(vectors) != CORPUS_CALLS:
         raise ValueError(f"expected {CORPUS_CALLS} supported draft calls")
 
@@ -115,7 +120,7 @@ def build_export():
     empty = next(row for _, row in rows if row["id"] == "openssl-message-0")
     vectors.append(make_vector(
         "raw-short-7887", "supplemental", "Empty-message call with the final signature byte removed.",
-        payloads(empty)["Draft8538Raw"][:-1], False, "derived",
+        payloads(empty)["Draft8538Raw"][:-1], False, provenance("raw-short-7887", "derived"),
     ))
     # The corpus uses sigVer samples, whose empty-context projections all reject.
     sample = next(r for r in read_acvp("siggen-tg19") if r["id"] == "siggen-tg19-tc162")
@@ -124,9 +129,15 @@ def build_export():
     data = b"".join(bytes.fromhex(sample[k][2:]) for k in ("pk", "signature", "message"))
     vectors.append(make_vector(
         sample["id"], "supplemental", "NIST ACVP deterministic Pure signing case with empty context.",
-        data, True, "acvp",
+        data, True, provenance(sample["id"], "acvp"),
     ))
-    return {**METADATA, "exported_vector_count": len(vectors), "vectors": vectors}
+    return {
+        **METADATA,
+        "source_corpus_distinct_input_count": distinct_inputs,
+        "exported_vector_count": len(vectors),
+        "exported_distinct_call_count": len({sha256(bytes.fromhex(v["input"][2:])) for v in vectors}),
+        "vectors": vectors,
+    }
 
 
 def validate_call(vector):
@@ -153,16 +164,21 @@ def validate_call(vector):
 
 
 def validate_export(document):
-    if type(document) is not dict or set(document) != METADATA.keys() | {"vectors", "exported_vector_count"}:
+    if type(document) is not dict or set(document) != METADATA.keys() | {
+        "vectors", "source_corpus_distinct_input_count", "exported_vector_count", "exported_distinct_call_count",
+    }:
         raise ValueError("wrong export fields")
     if any(document[k] != v or type(document[k]) is not type(v) for k, v in METADATA.items()):
         raise ValueError("invalid export metadata")
+    distinct_inputs = document["source_corpus_distinct_input_count"]
+    if type(distinct_inputs) is not int or distinct_inputs != 133:
+        raise ValueError("invalid distinct corpus input count")
     vectors = document["vectors"]
     count = document["exported_vector_count"]
     if (type(vectors) is not list or type(count) is not int or count != len(vectors)
             or count != CORPUS_CALLS + len(CONTROLS)):
         raise ValueError("invalid exported vector count")
-    seen, verdicts = set(), set()
+    seen, verdicts, inputs = set(), set(), set()
     for index, vector in enumerate(vectors):
         if type(vector) is not dict or set(vector) != {
             "id", "category", "description", "input", "input_length", "expected_output",
@@ -180,14 +196,18 @@ def validate_export(document):
         if type(vector["description"]) is not str or not vector["description"].strip():
             raise ValueError(f"{name}: missing description")
         origin = vector["provenance"]
-        if type(origin) is not dict or origin != provenance(name, origin.get("source")):
+        if type(origin) is not dict or origin != provenance(name, origin.get("source"), origin.get("derived_from")):
             raise ValueError(f"{name}: invalid provenance")
         validate_call(vector)
+        inputs.add(vector["input"])
         verdicts.add(vector["expected_valid"])
     if tuple(v["id"] for v in vectors[CORPUS_CALLS:]) != CONTROLS:
         raise ValueError("unexpected supplemental controls")
     if verdicts != {True, False}:
         raise ValueError("expected both positive and negative vectors")
+    distinct_calls = document["exported_distinct_call_count"]
+    if type(distinct_calls) is not int or distinct_calls != len(inputs) or distinct_calls != 62:
+        raise ValueError("invalid distinct exported call count")
 
 
 def render():

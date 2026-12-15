@@ -15,17 +15,18 @@ endif
 .PHONY: reproduce export-eip8538
 reproduce:
 	$(PYTHON) runner/generate_corpus.py $(CORPUS_MODE)
-	$(PYTHON) -m unittest discover -s runner
-	$(PYTHON) python/export_eip8538_vectors.py --check
 	$(FORGE) fmt --check
 	mkdir -p $(LOG_DIR)
 	$(FORGE) test --offline $(FORGE_ARGS) -vv > $(LOG_DIR)/prague.log || { cat $(LOG_DIR)/prague.log; exit 1; }
 	tail -n 1 $(LOG_DIR)/prague.log
-	FOUNDRY_CONFIG="$(CURDIR)/foundry.osaka.toml" $(FORGE) test --offline $(FORGE_ARGS) -vv > $(LOG_DIR)/osaka.log || { cat $(LOG_DIR)/osaka.log; exit 1; }
+	$(PYTHON) scripts/check_parity.py --out out
+	FOUNDRY_CONFIG=foundry.osaka.toml $(FORGE) test --offline $(FORGE_ARGS) -vv > $(LOG_DIR)/osaka.log || { cat $(LOG_DIR)/osaka.log; exit 1; }
 	tail -n 1 $(LOG_DIR)/osaka.log
+	$(PYTHON) scripts/check_parity.py --out out-osaka
 	$(PYTHON) runner/run_matrix.py --prague-log $(LOG_DIR)/prague.log --osaka-log $(LOG_DIR)/osaka.log
 	$(PYTHON) runner/measure.py --prague-log $(LOG_DIR)/prague.log --osaka-log $(LOG_DIR)/osaka.log
-	$(PYTHON) -m unittest discover -s python
+	$(PYTHON) python/export_eip8538_vectors.py
+	$(PYTHON) -m unittest discover
 
 export-eip8538:
 	$(PYTHON) python/export_eip8538_vectors.py

@@ -3,16 +3,20 @@
 import argparse
 import csv
 import json
+from collections import Counter
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
+from statistics import mean, median
 
-from corpus_io import REPORTS, corpus_vectors, decode, verify_inventory
+from corpus_io import REPORTS, corpus_vectors, decode, input_counts, load_pins, verify_inventory
 from model_8538 import arc_tariff
+from oracle import PK_BYTES, SIG_BYTES
 
 TRANSPORTS = ("GlauxPure", "ArcIPQ", "Draft8538Raw")
 PURE_SELECTOR = bytes.fromhex("3187b2d4")
 ARC_SELECTOR = bytes.fromhex("bf4db8ba")
+BASIS = ("executed", "replayed", "adapter-declined")
 
 
 def word(value):
@@ -33,8 +37,19 @@ def payloads(row):
     return {
         "GlauxPure": encode_abi(PURE_SELECTOR, (pk, ctx, m, sig)),
         "ArcIPQ": b"" if ctx else encode_abi(ARC_SELECTOR, (pk, m, sig)),
-        "Draft8538Raw": pk + sig + m if not ctx and len(pk) == 32 and len(sig) == 7856 else b"",
+        "Draft8538Raw": pk + sig + m if not ctx and len(pk) == PK_BYTES and len(sig) == SIG_BYTES else b"",
     }
+
+
+def comparison_basis(transport, payload):
+    if not payload:
+        return "adapter-declined"
+    return "executed" if transport == "GlauxPure" else "replayed"
+
+
+def comparison_counts(results):
+    counts = Counter(row["basis"] for row in results)
+    return ", ".join(f"{counts[basis]:,} {basis}" for basis in BASIS)
 
 
 def transaction_gas(data, exec_net):
@@ -78,8 +93,8 @@ def load_measurements(path, vectors):
 
 
 def log_arguments(parser):
-    parser.add_argument("--prague-log", type=Path, help="forge test -vv output for Prague")
-    parser.add_argument("--osaka-log", type=Path, help="forge test -vv output for Osaka")
+    parser.add_argument("--prague-log", type=Path, required=True, help="forge test -vv output for Prague")
+    parser.add_argument("--osaka-log", type=Path, required=True, help="forge test -vv output for Osaka")
 
 
 def executed_fork(path):
@@ -96,8 +111,8 @@ def executed_fork(path):
 def profiles(args, vectors):
     logs = {}
     for profile, path in (("prague", args.prague_log), ("osaka", args.osaka_log)):
-        if path is None:
-            continue
+        if not path.is_file():
+            raise ValueError(f"{profile}: required Foundry log is missing: {path}")
         if (fork := executed_fork(path)) != profile:
             raise ValueError(f"{path}: Foundry executed {fork}, not {profile}")
         logs[profile] = load_measurements(path, vectors)
@@ -135,23 +150,61 @@ def gas_rows(vectors, logs):
                 }
 
 
-def write_summary(rows, logs):
+def write_summary(rows, vectors, logs):
     conformance = REPORTS / "conformance.jsonl"
     results = [json.loads(line) for line in conformance.read_text().splitlines()]
-    vectors = len({row["id"] for row in results})
+    entries, distinct, concatenations = input_counts([row for _, row in vectors])
+    boundary = [row for _, row in vectors if row["id"].startswith("ctxneg-")]
+    boundary_entries, boundary_distinct, boundary_concatenations = input_counts(boundary)
     disagreements = sum(not row["match"] for row in results)
-    used_profiles = ", ".join(logs) or "none"
+    if disagreements:
+        raise ValueError("conformance report contains disagreements")
+    arc = load_pins()["arc"]
     output = [
         "# Benchmark reproduction",
         "",
-        f"Vectors: {vectors}. Conformance comparisons: {len(results)}. Unexplained disagreements: {disagreements}.",
-        f"Foundry execution profiles included: {used_profiles}. Python oracle and transport models included.",
+        f"The Python oracle and Solidity verifier agree across {entries} vector entries "
+        f"representing {distinct} content-distinct inputs. "
+        f"The context-boundary subset contains {boundary_distinct}/{boundary_entries} distinct inputs.",
+        "Tuple hashes length-prefix each field in `pk, ctx, m, sig` order. "
+        f"Unframed `sha256(pk || ctx || m || sig)` yields {concatenations} digests overall and "
+        f"{boundary_concatenations} for the context-boundary subset.",
+        "",
+        f"The report contains {comparison_counts(results)} rows and {disagreements} unexplained disagreements.",
+        "Executed rows cover the Python oracle and the sampled Solidity verifier on Prague and Osaka. "
+        "Replayed rows cover the Arc fixture/model and draft simulation/model. "
+        "Adapter-declined rows have no wire payload.",
+        "",
+        "Solidity execution gas across accepted signatures and across all full verifications, including rejections.",
+        "Each vector ID contributes one sample per fork. Full verifications have correctly sized keys and "
+        "signatures and contexts of at most 255 bytes.",
+        "",
+        "| Fork | Verdicts | Samples | Min | Median | Mean | Max |",
+        "| --- | --- | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for profile, samples in logs.items():
+        accepted, full = [], []
+        for _, vector in vectors:
+            pk, ctx, _, sig = decode(vector)
+            if len(pk) != PK_BYTES or len(ctx) > 255 or len(sig) != SIG_BYTES:
+                continue
+            sample = samples[(vector["id"], "GlauxPure")]
+            full.append(sample.execution)
+            if sample.valid:
+                accepted.append(sample.execution)
+        for label, gas in (("Accepted", accepted), ("All full verifications", full)):
+            output.append(
+                f"| {profile} | {label} | {len(gas):,} | {min(gas):,} | {median(gas):,.1f} "
+                f"| {mean(gas):,.1f} | {max(gas):,} |"
+            )
+
+    output.extend((
         "",
         "Representative calldata and gas for the `openssl-message-32` fixture.",
         "",
         "| Profile | Transport | Bytes | Local execution gas | Gas used for estimate | EIP-7623 floor | Estimated transaction gas |",
         "| --- | --- | ---: | ---: | ---: | ---: | ---: |",
-    ]
+    ))
 
     def display(value):
         return "—" if value is None else f"{value:,}"
@@ -171,7 +224,8 @@ def write_summary(rows, logs):
         ),
         "",
         (
-            "Arc estimates use the published Zero6 tariff over message bytes. The local Arc fixture simulation "
+            f"Arc estimates use the published Zero6 tariff of {arc['base_gas']:,} plus "
+            f"{arc['gas_per_message_word']} gas per rounded-up 32-byte message word. The local Arc fixture simulation "
             "includes fixture lookup and approximates the tariff with a gas-burning loop. No live Arc node was run."
         ),
         "",
@@ -198,14 +252,17 @@ def main():
     args = parser.parse_args()
     verify_inventory()
     vectors = list(corpus_vectors())
-    logs = profiles(args, vectors)
+    try:
+        logs = profiles(args, vectors)
+    except (OSError, ValueError) as error:
+        parser.exit(1, f"{error}\n")
     rows = list(gas_rows(vectors, logs))
     REPORTS.mkdir(exist_ok=True)
     with (REPORTS / "gas.csv").open("w", newline="", encoding="utf-8") as file:
         writer = csv.DictWriter(file, fieldnames=rows[0].keys(), lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
-    write_summary(rows, logs)
+    write_summary(rows, vectors, logs)
     print(f"Wrote {len(rows)} gas rows")
 
 

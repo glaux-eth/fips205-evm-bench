@@ -5,4 +5,5 @@ evm_version = "prague"
 optimizer = true
 optimizer_runs = 10000
 bytecode_hash = "none"
+isolate = true
 fs_permissions = [{ access = "read", path = "./corpus" }]

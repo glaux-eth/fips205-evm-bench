@@ -1,13 +1,17 @@
 """Checks for transport boundaries, hash inventory, and transaction gas accounting."""
 
+import subprocess
+import sys
 import unittest
 from collections import Counter
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from corpus_io import corpus_vectors, decode, read_acvp, validate, verify_inventory
-from measure import encode_abi, executed_fork, payloads, transaction_gas
+# Match the import path of the directly executable runner scripts.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from corpus_io import ROOT, corpus_vectors, decode, input_counts, read_acvp, validate, verify_inventory
+from measure import comparison_basis, encode_abi, executed_fork, payloads, transaction_gas
 from model_8538 import arc_tariff, verify_arc, verify_draft, verify_raw
 from oracle import verify_internal, verify_pure
 
@@ -21,6 +25,9 @@ class BenchTests(unittest.TestCase):
         verify_inventory()
         counts = Counter(group for group, _ in corpus_vectors())
         self.assertEqual(set(counts), {"pure-empty", "pure-context", "domain-negatives", "malformed"})
+        self.assertEqual(input_counts(list(self.vectors.values())), (140, 133, 124))
+        boundary = [row for name, row in self.vectors.items() if name.startswith("ctxneg-")]
+        self.assertEqual(input_counts(boundary), (34, 31, 23))
         for count in (0, 1, 31, 32, 33, 64, 65, 1024):
             row = self.vectors[f"openssl-message-{count}"]
             self.assertEqual(len(decode(row)[2]), count)
@@ -159,8 +166,54 @@ class BenchTests(unittest.TestCase):
         self.assertEqual(transaction_gas(b"\0\1", 0), (5, 21020, 21050, 21050))
         self.assertEqual(transaction_gas(b"\0\1", 100), (5, 21120, 21050, 21120))
 
+    def test_same_length_public_key_root_mutation(self):
+        pk, ctx, message, sig = decode(self.vectors["openssl-message-32"])
+        self.assertTrue(verify_pure(pk, ctx, message, sig))
+        mutated = pk[:-1] + bytes([pk[-1] ^ 1])
+        self.assertEqual(len(mutated), 32)
+        self.assertFalse(verify_pure(mutated, ctx, message, sig))
+        self.assertEqual(verify_arc(mutated, ctx, message, sig), (True, False))
+        self.assertEqual(verify_draft(mutated, ctx, message, sig), (True, False))
+
+    def test_context_stripped_acvp_provenance(self):
+        for group in (19, 20):
+            for original in read_acvp(f"sigver-tg{group}"):
+                name = original["id"] + "-empty"
+                if name not in self.vectors:
+                    continue
+                derived = self.vectors[name]
+                self.assertEqual(derived["source"], "acvp-derived")
+                self.assertEqual(derived["derived_from"], original["id"])
+                self.assertNotEqual(original["context"], "0x")
+                self.assertEqual(decode(derived), tuple(bytes.fromhex(value[2:]) for value in (
+                    original["pk"], "0x", original["message"], original["signature"],
+                )))
+
+    def test_conformance_basis_tracks_wire_dispatch(self):
+        for name, arc, draft in (
+            ("openssl-message-32", "replayed", "replayed"),
+            ("key-short", "replayed", "adapter-declined"),
+            ("context-255-bound", "adapter-declined", "adapter-declined"),
+        ):
+            wire = payloads(self.vectors[name])
+            self.assertEqual(comparison_basis("GlauxPure", wire["GlauxPure"]), "executed")
+            self.assertEqual(comparison_basis("ArcIPQ", wire["ArcIPQ"]), arc)
+            self.assertEqual(comparison_basis("Draft8538Raw", wire["Draft8538Raw"]), draft)
+
+    def test_both_runners_require_both_log_files(self):
+        with TemporaryDirectory(dir=ROOT) as scratch:
+            missing = Path(scratch) / "missing.log"
+            for script in ("run_matrix.py", "measure.py"):
+                command = [sys.executable, str(ROOT / "runner" / script), "--prague-log", str(missing)]
+                omitted = subprocess.run(command, capture_output=True, text=True)
+                self.assertNotEqual(omitted.returncode, 0)
+                self.assertIn("required: --osaka-log", omitted.stderr)
+                absent = subprocess.run(command + ["--osaka-log", str(missing)], capture_output=True, text=True)
+                self.assertNotEqual(absent.returncode, 0)
+                self.assertIn("prague: required Foundry log is missing", absent.stderr)
+
     def test_executed_fork_requires_one_runtime_report(self):
-        with TemporaryDirectory() as scratch:
+        with TemporaryDirectory(dir=ROOT) as scratch:
             log = Path(scratch) / "forge.log"
             log.write_text("Logs:\n  FORK osaka\n  BENCH x\n", encoding="utf-8")
             self.assertEqual(executed_fork(log), "osaka")
