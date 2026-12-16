@@ -228,6 +228,44 @@ def add_context_negatives(contextual, oracle):
         add("length-byte-in-message", b"", bytes((length,)) + ctx + message)
 
 
+# SLH-DSA-SHA2-128s layout: n = 16, k = 14 FORS trees of height a = 12, d = 7 layers of height 9, WOTS len = 35.
+SLH_N, SLH_K, SLH_A, SLH_D, SLH_HP, SLH_LEN = 16, 14, 12, 7, 9, 35
+FORS_TREE = (1 + SLH_A) * SLH_N
+FORS_START = SLH_N
+HT_START = FORS_START + SLH_K * FORS_TREE
+HT_LAYER = (SLH_LEN + SLH_HP) * SLH_N
+
+
+def signature_regions():
+    """(case, offset) pairs, each the last byte of one n-byte element of the signature."""
+    last = SLH_N - 1
+    regions = [("r", last)]
+    for tree in (0, SLH_K - 1):
+        base = FORS_START + tree * FORS_TREE
+        regions.append((f"fors-{tree}-sk", base + last))
+        regions.append((f"fors-{tree}-auth-{SLH_A - 1}", base + SLH_A * SLH_N + last))
+    for layer in range(SLH_D):
+        base = HT_START + layer * HT_LAYER
+        regions.append((f"ht-{layer}-wots-0", base + last))
+        regions.append((f"ht-{layer}-wots-{SLH_LEN - 1}", base + (SLH_LEN - 1) * SLH_N + last))
+        regions.append((f"ht-{layer}-auth-{SLH_HP - 1}", base + (SLH_LEN + SLH_HP - 1) * SLH_N + last))
+    if HT_START + SLH_D * HT_LAYER != 7856:
+        raise ValueError("SLH-DSA-SHA2-128s signature layout does not add up to 7,856 bytes")
+    return regions
+
+
+def add_signature_regions(empty, pk, message, sig):
+    """One bit flipped in each structural region of a valid signature, and in each half of the public key.
+
+    A verifier that skips a hypertree layer, compares a truncated root, ignores R or misreads FORS
+    indices accepts some of these. All must return false and still pay for a full verification.
+    """
+    for case, offset in signature_regions():
+        empty.append(vector(f"flip-sig-{case}", "derived", pk, b"", message, flip_bit(sig, offset), False))
+    for case, offset in (("seed-first", 0), ("seed-last", SLH_N - 1), ("root-first", SLH_N), ("root-last", 2 * SLH_N - 1)):
+        empty.append(vector(f"flip-pk-{case}", "derived", flip_bit(pk, offset), b"", message, sig, False))
+
+
 def generate():
     groups = {name: [] for name in GROUPS}
     with scratch_directory() as scratch:
@@ -235,6 +273,9 @@ def generate():
         add_acvp(groups, oracle)
         add_openssl(groups, oracle)
         add_context_negatives(groups["pure-context"], oracle)
+        control = {row["id"]: row for row in groups["pure-empty"]}["openssl-message-32"]
+        pk, _, message, sig = decode(control)
+        add_signature_regions(groups["pure-empty"], pk, message, sig)
         for group in groups.values():
             for row in group:
                 pk, ctx, message, sig = decode(row)

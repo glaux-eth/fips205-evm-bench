@@ -105,9 +105,9 @@ class ExportTests(unittest.TestCase):
             self.assertEqual(v["provenance"]["source"], row["source"])
             self.assertEqual(v["provenance"].get("derived_from"), row.get("derived_from"))
             self.assertEqual(v["expected_valid"], row["expected"])
-        self.assertEqual(len(supported), 66)
-        self.assertEqual([v["id"] for v in self.vectors[:66]], supported)
-        self.assertEqual([v["category"] for v in self.vectors[66:]], ["supplemental"] * 2)
+        self.assertEqual(len(supported), 96)
+        self.assertEqual([v["id"] for v in self.vectors[:96]], supported)
+        self.assertEqual([v["category"] for v in self.vectors[96:]], ["supplemental"] * 2)
         with (REPORTS / "conformance.jsonl").open(encoding="utf-8") as stream:
             verdicts = {r["id"]: r["valid"] for r in map(json.loads, stream)
                         if r["transport"] == "Draft8538Raw" and r["profile"] == "python" and r["supported"]}
