@@ -4,11 +4,11 @@ Two independent FIPS 205 `SLH-DSA-SHA2-128s` verifiers, a Python oracle and pure
 
 | Conformance basis | Rows | What produced the result |
 | --- | ---: | --- |
-| `executed` | 420 | The Python oracle and the sampled Solidity verifier on Prague and Osaka |
-| `replayed` | 447 | Arc fixture and draft simulation observations, and their Python model results. Arc length reverts have wire payloads and are included here. |
+| `executed` | 510 | The Python oracle and the sampled Solidity verifier on Prague and Osaka |
+| `replayed` | 627 | Arc fixture and draft simulation observations, and their Python model results. Arc length reverts have wire payloads and are included here. |
 | `adapter-declined` | 393 | Requests the adapter skipped before constructing a verifier payload |
 
-Zero rows disagree with their expected support and verdict. The `ctxneg-*` subset contains 31 distinct inputs across 34 entries. SHA-256 deduplication length-prefixes each field in `pk, ctx, m, sig` order to preserve boundary moves. The unframed hash `sha256(pk || ctx || m || sig)` yields 124 digests across the corpus and 23 in that subset. [Conformance report](reports/conformance.jsonl) · [Reproduction summary](reports/reproduction.md)
+Zero rows disagree with their expected support and verdict. The `ctxneg-*` subset contains 31 distinct inputs across 34 entries. SHA-256 deduplication length-prefixes each field in `pk, ctx, m, sig` order to preserve boundary moves. The unframed hash `sha256(pk || ctx || m || sig)` yields 154 digests across the corpus and 23 in that subset. [Conformance report](reports/conformance.jsonl) · [Reproduction summary](reports/reproduction.md)
 
 | Transport | Input on the wire | FIPS 205 context | Bytes for a 32-byte message | Execution gas basis |
 | --- | --- | --- | ---: | --- |
@@ -55,12 +55,12 @@ Regenerate with `make export-eip8538` using Python 3.10+ and the pinned files. R
 
 ## Interpreting the results
 
-On both forks, `openssl-message-32` uses **826,860 gas** in the Solidity verifier frame. The table covers all measured corpus entries that reach full SLH-DSA verification. The highest-cost sample, `ctxneg-0-inject-01`, reaches the root comparison and rejects. [Gas report](reports/gas.csv)
+On both forks, `openssl-message-32` uses **826,860 gas** in the Solidity verifier frame. The table covers all measured corpus entries that reach full SLH-DSA verification. The highest-cost sample, `flip-pk-seed-first`, reaches the root comparison and rejects. [Gas report](reports/gas.csv)
 
 | Solidity verification on each fork | Samples | Min | Median | Mean | Max |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Accepted signatures | 27 | 758,525 | 831,645 | 828,233.0 | 880,420 |
-| All full verifications, including rejections | 113 | 758,525 | 828,782 | 827,539.3 | 885,463 |
+| All full verifications, including rejections | 143 | 758,525 | 826,860 | 825,829.3 | 895,170 |
 
 The Arc simulation replays Solidity-verified fixtures and approximates the published Zero6 tariff. At the pinned Arc revision, well-formed ABI calls with a wrong key or signature length revert with `Error(string)` after the Zero6 base and message charge, and the adapter records `(false, false)`. The pinned EIP-8538 draft returns a successful 32-byte zero word for raw input below 7,888 bytes or signatures that fail verification. Its native base price is unspecified at that revision. [Live client assumptions](docs/live-client-benchmarking.md#pinned-wire-and-gas-assumptions)
 
