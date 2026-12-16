@@ -1,4 +1,4 @@
-"""Build the canonical corpus using ACVP samples and deterministic OpenSSL signatures."""
+"""Build the canonical corpus from pinned samples and deterministic OpenSSL signatures."""
 
 import argparse
 import hashlib
@@ -6,13 +6,18 @@ import subprocess
 from pathlib import Path
 
 from corpus_io import (
+    BENCH_SOURCE,
     CORPUS,
     GROUPS,
+    VALID_RSP,
+    WORST_RSP,
     checksums,
     decode,
     json_line,
     read_acvp,
+    read_rsp,
     validate,
+    verify_bench_inventory,
     verify_inventory,
 )
 from openssl_oracle import OpenSSLOracle, available, scratch_directory
@@ -266,6 +271,17 @@ def add_signature_regions(empty, pk, message, sig):
         empty.append(vector(f"flip-pk-{case}", "derived", flip_bit(pk, offset), b"", message, sig, False))
 
 
+def add_bench_pairs(empty):
+    baseline = read_rsp(VALID_RSP)
+    for i, worst in enumerate(read_rsp(WORST_RSP)):
+        valid = baseline[i]
+        if (valid.pk, valid.message) != (worst.pk, worst.message):
+            raise ValueError(f"mldsa-gas-bench key or message mismatch at count {i}")
+        for kind, record in (("valid", valid), ("worst", worst)):
+            empty.append(vector(f"andreolf-{kind}-{i}", BENCH_SOURCE, record.pk, b"",
+                                record.message, record.sig, kind == "valid"))
+
+
 def generate():
     groups = {name: [] for name in GROUPS}
     with scratch_directory() as scratch:
@@ -276,6 +292,7 @@ def generate():
         control = {row["id"]: row for row in groups["pure-empty"]}["openssl-message-32"]
         pk, _, message, sig = decode(control)
         add_signature_regions(groups["pure-empty"], pk, message, sig)
+        add_bench_pairs(groups["pure-empty"])
         for group in groups.values():
             for row in group:
                 pk, ctx, message, sig = decode(row)
@@ -294,11 +311,13 @@ def main():
     args = parser.parse_args()
     if args.verify or args.check or args.check_if_available:
         verify_inventory()
+    else:
+        verify_bench_inventory()
     if args.verify:
-        print("Verified corpus, ACVP and vendored verifier hashes. Fixtures were not regenerated.")
+        print("Verified corpus, ACVP, mldsa-gas-bench and vendored verifier hashes. Fixtures were not regenerated.")
         return
     if args.check_if_available and not available():
-        print("Verified corpus, ACVP and vendored verifier hashes. SKIPPED fixture regeneration: "
+        print("Verified corpus, ACVP, mldsa-gas-bench and vendored verifier hashes. SKIPPED fixture regeneration: "
               "OpenSSL 3.5+ with SLH-DSA is unavailable. Use REGENERATE=1 to require it.")
         return
     if not available():

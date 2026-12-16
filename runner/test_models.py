@@ -1,5 +1,7 @@
 """Checks for transport boundaries, hash inventory, and transaction gas accounting."""
 
+import csv
+import json
 import subprocess
 import sys
 import unittest
@@ -7,11 +9,15 @@ from collections import Counter
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 # Match the import path of the directly executable runner scripts.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from corpus_io import ROOT, corpus_vectors, decode, input_counts, read_acvp, validate, verify_inventory
-from measure import comparison_basis, encode_abi, executed_fork, payloads, transaction_gas
+from corpus_io import (
+    BENCH_SOURCE, CORPUS, REPORTS, ROOT, VALID_RSP, WORST_RSP, corpus_vectors, decode, input_counts, read_acvp,
+    read_rsp, validate, verify_inventory,
+)
+from measure import comparison_basis, encode_abi, executed_fork, paired_hash_calls, payloads, transaction_gas
 from model_8538 import arc_tariff, verify_arc, verify_draft, verify_raw
 from oracle import verify_internal, verify_pure
 
@@ -25,13 +31,62 @@ class BenchTests(unittest.TestCase):
         verify_inventory()
         counts = Counter(group for group, _ in corpus_vectors())
         self.assertEqual(set(counts), {"pure-empty", "pure-context", "domain-negatives", "malformed"})
-        self.assertEqual(input_counts(list(self.vectors.values())), (170, 163, 154))
+        self.assertEqual(input_counts(list(self.vectors.values())), (180, 173, 164))
         boundary = [row for name, row in self.vectors.items() if name.startswith("ctxneg-")]
         self.assertEqual(input_counts(boundary), (34, 31, 23))
         for count in (0, 1, 31, 32, 33, 64, 65, 1024):
             row = self.vectors[f"openssl-message-{count}"]
             self.assertEqual(len(decode(row)[2]), count)
             self.assertTrue(row["expected"])
+
+    def test_bench_inventory_rejects_drift(self):
+        directory = CORPUS / BENCH_SOURCE
+        path = directory / "MANIFEST.json"
+        original = Path.read_bytes
+        for name in (VALID_RSP, WORST_RSP):
+            with self.subTest(file=name), patch.object(
+                Path, "read_bytes", lambda p: b"" if p == directory / name else original(p)
+            ), self.assertRaisesRegex(ValueError, "hash mismatch"):
+                verify_inventory()
+        manifest = json.loads(path.read_bytes())
+        manifest["source"]["commit"] = "0" * 40
+        with patch.object(Path, "read_bytes", lambda p: json.dumps(manifest).encode() if p == path else original(p)):
+            with self.assertRaisesRegex(ValueError, "upstream pin"):
+                verify_inventory()
+
+    def test_response_rejects_invalid_framing(self):
+        text = (CORPUS / BENCH_SOURCE / VALID_RSP).read_text(encoding="ascii")
+        for field in ("pk", "msg", "sm"):
+            bad = text.replace(f"{field} = ", f"{field} = 00", 1)
+            with self.subTest(field=field), patch.object(Path, "read_text", return_value=bad):
+                with self.assertRaisesRegex(ValueError, "invalid key, message or signed message"):
+                    read_rsp(VALID_RSP)
+        first = read_rsp(VALID_RSP)[0].message
+        bad = text.replace("msg = " + first.hex().upper(), "msg = " + bytes(32).hex(), 1)
+        with patch.object(Path, "read_text", return_value=bad), self.assertRaisesRegex(ValueError, "signed message"):
+            read_rsp(VALID_RSP)
+
+    def test_paired_verdicts_hash_calls_and_gas(self):
+        vectors = [(group, row) for group, row in corpus_vectors() if row["source"] == BENCH_SOURCE]
+        self.assertEqual([group for group, _ in vectors], ["pure-empty"] * 10)
+        pairs = list(paired_hash_calls(vectors))
+        self.assertEqual([v for _, v, _ in pairs], [2025, 2190, 2130, 2175, 2040])
+        self.assertEqual([w for _, _, w in pairs], [3105, 3090, 3090, 3075, 3090])
+        with (REPORTS / "gas.csv").open(encoding="utf-8") as stream:
+            gas = {(r["profile"], r["id"]): int(r["observed_execution_gas"]) for r in csv.DictReader(stream)
+                   if r["transport"] == "GlauxPure" and r["profile"] != "python"}
+        report = (REPORTS / "reproduction.md").read_text(encoding="utf-8")
+        for i, (names, valid_calls, worst_calls) in enumerate(pairs):
+            self.assertEqual(names, (f"andreolf-valid-{i}", f"andreolf-worst-{i}"))
+            valid, worst = (self.vectors[name] for name in names)
+            self.assertEqual(decode(valid)[:3], decode(worst)[:3])
+            self.assertTrue(valid["expected"])
+            self.assertFalse(worst["expected"])
+            for fork in ("prague", "osaka"):
+                a, b = (gas[fork, name] for name in names)
+                self.assertGreater(b, a)
+                self.assertIn(f"| {fork} | {i} | {valid_calls:,} | {worst_calls:,} | {worst_calls / valid_calls:.6f}x "
+                              f"| {a:,} | {b:,} | {b - a:+,} | {b / a:.6f}x |", report)
 
     def test_context_binding_and_transport_support(self):
         for length in (1, 21, 255):

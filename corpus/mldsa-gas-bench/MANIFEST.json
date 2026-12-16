@@ -1,0 +1,18 @@
+{
+  "format": "glaux.slh-mldsa-gas-bench-manifest/1",
+  "source": {
+    "repository": "andreolf/mldsa-gas-bench",
+    "commit": "4328ebd719831016b83fc9b93e60bf671aeece7d",
+    "license": "MIT"
+  },
+  "files": [
+    {
+      "path": "slhdsa_sha2_128s_32.rsp",
+      "sha256": "0xaf150d4b5c628b956fee5868ce788066d56da5ffd225f9ec80e0d701fad52dba"
+    },
+    {
+      "path": "slhdsa_sha2_128s_32_worst.rsp",
+      "sha256": "0xcfb45f08627d59a488d5c143db26910b211723886d1cdf7f71995fb97deff1b7"
+    }
+  ]
+}

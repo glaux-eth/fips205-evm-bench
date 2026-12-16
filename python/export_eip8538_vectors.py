@@ -8,19 +8,22 @@ from pathlib import Path
 
 # The runner scripts import one another as top-level modules.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "runner"))
-from corpus_io import GROUPS, REPORTS, corpus_vectors, input_counts, load_pins, read_acvp, sha256, verify_inventory
+from corpus_io import (
+    BENCH_ID, BENCH_SOURCE, GROUPS, REPORTS, corpus_vectors, input_counts, load_pins, read_acvp, sha256,
+    verify_inventory,
+)
 from measure import payloads, transaction_gas, word
 from model_8538 import verify_raw
 
 OUTPUT = REPORTS / "eip8538_test_vectors.json"
-CORPUS_CALLS = 96
+CORPUS_CALLS = 106
 CONTROLS = ("raw-short-7887", "siggen-tg19-tc162")
 METADATA = {
     "schema": "eip8538_test_vectors/v1",
     "eip": "EIP-8538",
     "draft_commit": load_pins()["draft_8538"]["commit"],
     "parameter_set": "SLH-DSA-SHA2-128s",
-    "source_corpus_count": 170,
+    "source_corpus_count": 180,
     "caveat": "local differential corpus; native client gas pricing remains open",
 }
 
@@ -50,6 +53,10 @@ CONTEXT_NEGATIVES = {
 
 
 def describe(name):
+    if name.startswith("andreolf-valid-"):
+        return "Valid Pure baseline for the paired worst-case signature over the same 32-byte message."
+    if name.startswith("andreolf-worst-"):
+        return "Invalid Pure signature with long WOTS+ chains for the paired baseline key and message."
     if name.startswith("sigver-"):
         interface = {"tg19": "Pure", "tg20": "HashSLH-DSA", "tg31": "internal"}[name.split("-")[1]]
         if name.endswith("-empty"):
@@ -84,9 +91,11 @@ def provenance(name, source, derived_from=None):
                 and name == derived_from + "-empty"):
             return {"source": source, "derived_from": derived_from}
     elif derived_from is None:
+        if source == BENCH_SOURCE and BENCH_ID.fullmatch(name):
+            return {"source": source}
         if source == "acvp" and re.fullmatch(r"sig(gen|ver)-tg[0-9]+-tc[0-9]+", name):
             return {"source": source, "acvp_ref": name}
-        if source in ("openssl", "derived") and not name.startswith(("sigver-", "siggen-")):
+        if source in ("openssl", "derived") and not name.startswith(("sigver-", "siggen-", "andreolf-")):
             return {"source": source}
     raise ValueError(f"{name}: invalid provenance")
 
@@ -176,7 +185,7 @@ def validate_export(document):
     if any(document[k] != v or type(document[k]) is not type(v) for k, v in METADATA.items()):
         raise ValueError("invalid export metadata")
     distinct_inputs = document["source_corpus_distinct_input_count"]
-    if type(distinct_inputs) is not int or distinct_inputs != 163:
+    if type(distinct_inputs) is not int or distinct_inputs != 173:
         raise ValueError("invalid distinct corpus input count")
     vectors = document["vectors"]
     count = document["exported_vector_count"]
@@ -211,7 +220,7 @@ def validate_export(document):
     if verdicts != {True, False}:
         raise ValueError("expected both positive and negative vectors")
     distinct_calls = document["exported_distinct_call_count"]
-    if type(distinct_calls) is not int or distinct_calls != len(inputs) or distinct_calls != 92:
+    if type(distinct_calls) is not int or distinct_calls != len(inputs) or distinct_calls != 102:
         raise ValueError("invalid distinct exported call count")
 
 

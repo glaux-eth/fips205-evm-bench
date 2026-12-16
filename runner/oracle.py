@@ -31,7 +31,7 @@ def root_from_path(hash_node, node, path, index, layer, tree, kind, keypair=0):
     return node
 
 
-def verify_internal(pk, encoded_message, sig):
+def verify_internal(pk, encoded_message, sig, *, hash_fn=sha256):
     if len(pk) != PK_BYTES or len(sig) != SIG_BYTES:
         return False
 
@@ -39,12 +39,12 @@ def verify_internal(pk, encoded_message, sig):
     prefix = public_seed + bytes(64 - N)
 
     def hash_node(adrs, payload):
-        return sha256(prefix + adrs + payload).digest()[:N]
+        return hash_fn(prefix + adrs + payload).digest()[:N]
 
     randomness = sig[:N]
-    inner = sha256(randomness + pk + encoded_message).digest()
+    inner = hash_fn(randomness + pk + encoded_message).digest()
     # H_msg uses MGF1-SHA256. One block supplies all 30 digest bytes.
-    digest = sha256(randomness + public_seed + inner + bytes(4)).digest()
+    digest = hash_fn(randomness + public_seed + inner + bytes(4)).digest()
     fors_bits = int.from_bytes(digest[:21], "big")
     tree = int.from_bytes(digest[21:28], "big") & ((1 << 54) - 1)
     leaf = int.from_bytes(digest[28:30], "big") & ((1 << XMSS_HEIGHT) - 1)
@@ -81,5 +81,5 @@ def verify_internal(pk, encoded_message, sig):
     return node == public_root
 
 
-def verify_pure(pk, ctx, message, sig):
-    return len(ctx) <= 255 and verify_internal(pk, bytes((0, len(ctx))) + ctx + message, sig)
+def verify_pure(pk, ctx, message, sig, *, hash_fn=sha256):
+    return len(ctx) <= 255 and verify_internal(pk, bytes((0, len(ctx))) + ctx + message, sig, hash_fn=hash_fn)
