@@ -9,9 +9,11 @@ from hashlib import sha256
 from pathlib import Path
 from statistics import mean, median
 
-from corpus_io import REPORTS, corpus_vectors, decode, input_counts, load_pins, verify_inventory
+from corpus_io import (
+    REPORTS, VALID_RSP, WORST_RSP, corpus_vectors, decode, input_counts, load_pins, read_rsp, verify_inventory,
+)
 from model_8538 import arc_tariff
-from oracle import PK_BYTES, SIG_BYTES
+from oracle import PK_BYTES, SIG_BYTES, verify_pure
 
 TRANSPORTS = ("GlauxPure", "ArcIPQ", "Draft8538Raw")
 PURE_SELECTOR = bytes.fromhex("3187b2d4")
@@ -150,6 +152,79 @@ def gas_rows(vectors, logs):
                 }
 
 
+def hash_calls(row):
+    """Count complete SHA-256 invocations, including both calls in H_msg."""
+    calls = 0
+
+    def counted(data):
+        nonlocal calls
+        calls += 1
+        return sha256(data)
+
+    if verify_pure(*decode(row), hash_fn=counted) != row["expected"]:
+        raise ValueError(f'{row["id"]}: incorrect Pure verdict')
+    return calls
+
+
+def paired_hash_calls(vectors):
+    by_id = {row["id"]: row for _, row in vectors}
+    baseline = read_rsp(VALID_RSP)
+    for i, worst in enumerate(read_rsp(WORST_RSP)):
+        names = (f"andreolf-valid-{i}", f"andreolf-worst-{i}")
+        for name, record in zip(names, (baseline[i], worst), strict=True):
+            if decode(by_id[name]) != (record.pk, b"", record.message, record.sig):
+                raise ValueError(f"{name}: corpus differs from the paired response files")
+        valid_calls, worst_calls = (hash_calls(by_id[name]) for name in names)
+        if worst_calls != worst.hash_calls:
+            raise ValueError(f"{names[1]}: SHA-256 count differs from upstream hash_calls")
+        yield names, valid_calls, worst_calls
+
+
+def paired_scaling(vectors, logs, accepted_medians):
+    pairs = list(paired_hash_calls(vectors))
+    yield "## Paired worst-case verification"
+    yield ""
+    yield ("Each pair uses the same key, 32-byte message and empty context. "
+           "The valid signature passes and the worst-case signature fails at the root comparison. "
+           "[Upstream files](../corpus/mldsa-gas-bench/MANIFEST.json) use the pair number as `count`.")
+    yield ""
+    yield ("The Python oracle counts one SHA-256 invocation per verifier precompile call, including both "
+           "hashes in H_msg, and checks each worst-case count against `hash_calls` in the response file. "
+           "These are whole hashes, independent of the number of compression blocks. "
+           "Ratios divide worst by valid and are rounded to six decimal places.")
+    yield ""
+    yield "| Fork | Pair | Valid calls | Worst calls | Calls ratio | Valid gas | Worst gas | Gas delta | Gas ratio |"
+    yield "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"
+    summaries = [("SHA-256 calls", [v for _, v, _ in pairs], [w for _, _, w in pairs], None)]
+    for profile, samples in logs.items():
+        gas = []
+        for i, (names, valid_calls, worst_calls) in enumerate(pairs):
+            valid, worst = (samples[name, "GlauxPure"].execution for name in names)
+            gas.append((valid, worst))
+            yield (f"| {profile} | {i} | {valid_calls:,} | {worst_calls:,} | {worst_calls / valid_calls:.6f}x "
+                   f"| {valid:,} | {worst:,} | {worst - valid:+,} | {worst / valid:.6f}x |")
+        valid_gas, worst_gas = zip(*gas)
+        summaries.append((f"{profile} gas", valid_gas, worst_gas, accepted_medians[profile]))
+
+    yield ""
+    yield "| Metric | Set | Min | Median | Mean | Max |"
+    yield "| --- | --- | ---: | ---: | ---: | ---: |"
+    for metric, valid, worst, _ in summaries:
+        for label, values in (("Valid", valid), ("Worst", worst)):
+            yield (f"| {metric} | {label} | {min(values):,} | {median(values):,} "
+                   f"| {mean(values):,.1f} | {max(values):,} |")
+        ratios = [w / v for v, w in zip(valid, worst, strict=True)]
+        yield (f"| {metric} | Pair ratios | {min(ratios):.6f}x | {median(ratios):.6f}x "
+               f"| {mean(ratios):.6f}x | {max(ratios):.6f}x |")
+    yield ""
+    yield "| Metric | Worst mean / valid mean | Worst median / valid median | Worst max / median of all accepted |"
+    yield "| --- | ---: | ---: | ---: |"
+    for metric, valid, worst, accepted_median in summaries:
+        relative = f"{max(worst) / accepted_median:.6f}x" if accepted_median is not None else "—"
+        yield (f"| {metric} | {mean(worst) / mean(valid):.6f}x | {median(worst) / median(valid):.6f}x "
+               f"| {relative} |")
+
+
 def write_summary(rows, vectors, logs):
     conformance = REPORTS / "conformance.jsonl"
     results = [json.loads(line) for line in conformance.read_text().splitlines()]
@@ -182,6 +257,7 @@ def write_summary(rows, vectors, logs):
         "| Fork | Verdicts | Samples | Min | Median | Mean | Max |",
         "| --- | --- | ---: | ---: | ---: | ---: | ---: |",
     ]
+    accepted_medians = {}
     for profile, samples in logs.items():
         accepted, full = [], []
         for _, vector in vectors:
@@ -192,6 +268,7 @@ def write_summary(rows, vectors, logs):
             full.append(sample.execution)
             if sample.valid:
                 accepted.append(sample.execution)
+        accepted_medians[profile] = median(accepted)
         for label, gas in (("Accepted", accepted), ("All full verifications", full)):
             output.append(
                 f"| {profile} | {label} | {len(gas):,} | {min(gas):,} | {median(gas):,.1f} "
@@ -199,6 +276,10 @@ def write_summary(rows, vectors, logs):
             )
 
     output.extend((
+        "",
+        *paired_scaling(vectors, logs, accepted_medians),
+        "",
+        "## Standalone transaction estimates",
         "",
         "Representative calldata and gas for the `openssl-message-32` fixture.",
         "",

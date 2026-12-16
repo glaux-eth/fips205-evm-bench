@@ -1,14 +1,14 @@
 # FIPS 205 EVM benchmark kit
 
-Two independent FIPS 205 `SLH-DSA-SHA2-128s` verifiers, a Python oracle and pure Solidity bytecode, agree across **170 vector entries representing 163 content-distinct inputs**. The kit also checks the Circle Arc ABI and EIP-8538 draft wire format with local models and simulations. The contracts are unaudited and intended for benchmarking and conformance testing. [FIPS 205 standard](https://doi.org/10.6028/NIST.FIPS.205)
+Two independent FIPS 205 `SLH-DSA-SHA2-128s` verifiers, a Python oracle and pure Solidity bytecode, agree across **180 vector entries representing 173 content-distinct inputs**. The kit also checks the Circle Arc ABI and EIP-8538 draft wire format with local models and simulations. The contracts are unaudited and intended for benchmarking and conformance testing. [FIPS 205 standard](https://doi.org/10.6028/NIST.FIPS.205)
 
 | Conformance basis | Rows | What produced the result |
 | --- | ---: | --- |
-| `executed` | 510 | The Python oracle and the sampled Solidity verifier on Prague and Osaka |
-| `replayed` | 627 | Arc fixture and draft simulation observations, and their Python model results. Arc length reverts have wire payloads and are included here. |
+| `executed` | 540 | The Python oracle and the sampled Solidity verifier on Prague and Osaka |
+| `replayed` | 687 | Arc fixture and draft simulation observations, and their Python model results. Arc length reverts have wire payloads and are included here. |
 | `adapter-declined` | 393 | Requests the adapter skipped before constructing a verifier payload |
 
-Zero rows disagree with their expected support and verdict. The `ctxneg-*` subset contains 31 distinct inputs across 34 entries. SHA-256 deduplication length-prefixes each field in `pk, ctx, m, sig` order to preserve boundary moves. The unframed hash `sha256(pk || ctx || m || sig)` yields 154 digests across the corpus and 23 in that subset. [Conformance report](reports/conformance.jsonl) · [Reproduction summary](reports/reproduction.md)
+Zero rows disagree with their expected support and verdict. The `ctxneg-*` subset contains 31 distinct inputs across 34 entries. SHA-256 deduplication length-prefixes each field in `pk, ctx, m, sig` order to preserve boundary moves. The unframed hash `sha256(pk || ctx || m || sig)` yields 164 digests across the corpus and 23 in that subset. [Conformance report](reports/conformance.jsonl) · [Reproduction summary](reports/reproduction.md)
 
 | Transport | Input on the wire | FIPS 205 context | Bytes for a 32-byte message | Execution gas basis |
 | --- | --- | --- | ---: | --- |
@@ -18,7 +18,7 @@ Zero rows disagree with their expected support and verdict. The `ctxneg-*` subse
 
 The table uses a 32-byte public key, a 7,856-byte signature, and an empty context for all three transports. The counts apply to the verifier inputs, excluding any outer adapter wrapper. The pinned EIP-8538 draft, previously numbered 8800, proposes `0x14` for SHA2-128s and `0x15` for SHA2-192s. The adapter takes a configurable target for local simulation. [Arc precompile source](https://github.com/circlefin/arc-node/blob/69280c041718ae59a638fb4dd5744e70a12cf5b0/crates/pq-precompile/src/lib.rs) · [Pinned EIP-8538 draft](https://github.com/ethereum/EIPs/blob/c35f0ff6f5df37c5dbed8133adcd934f1d025ea6/EIPS/eip-8538.md)
 
-`GlauxPure` vendors `glaux-eth/slh-dsa-verifier` `v0.1.0` at commit `6e7f3041a4d3f3f4678922d6614a0fb994044b42`. Its 2,058-byte runtime matches `glaux-eth/glaux` `v0.4.0` through `v0.10.0` byte for byte, has no storage and calls only the SHA-256 precompile. The Prague and Osaka runs check the source SHA-256 and exact runtime Keccak-256. [Standalone release](https://github.com/glaux-eth/slh-dsa-verifier/releases/tag/v0.1.0) · [Glaux releases](https://github.com/glaux-eth/glaux/releases) · [Parity lock](parity.lock.json)
+`GlauxPure` vendors `glaux-eth/slh-dsa-verifier` `v0.1.0` at commit `6e7f3041a4d3f3f4678922d6614a0fb994044b42`. Its 2,058-byte runtime matches `glaux-eth/glaux` `v0.4.0` through `v0.11.0` byte for byte, has no storage and calls only the SHA-256 precompile. The Prague and Osaka runs check the source SHA-256 and exact runtime Keccak-256. [Standalone release](https://github.com/glaux-eth/slh-dsa-verifier/releases/tag/v0.1.0) · [Glaux releases](https://github.com/glaux-eth/glaux/releases) · [Parity lock](parity.lock.json)
 
 ## Circle Arc adapter and module
 
@@ -40,27 +40,31 @@ The entry point verifies the corpus inventory, runs the Foundry and Python check
 | --- | --- |
 | `reports/conformance.jsonl` | Vector verdicts, transport support and observation basis |
 | `reports/gas.csv` | Calldata size and composition, execution gas where available, and EIP-7623 costs |
-| `reports/reproduction.md` | Conformance counts, execution gas distributions and representative transaction estimates |
+| `reports/reproduction.md` | Conformance counts, execution gas distributions, paired SHA-256 and gas ratios, and representative transaction estimates |
 | `reports/eip8538_test_vectors.json` | Raw calls, provenance, expected return words and calldata floors for the pinned draft |
 
 The corpus combines NIST ACVP verification samples, deterministic OpenSSL signatures and malformed inputs. The context corpus retains the original nonempty-context Pure cases. Locally stripped cases carry `source: "acvp-derived"` and a `derived_from` ACVP case ID. The corpus also covers internal and prehash domain mismatches and the module's v2 action digests. The `ctxneg-*` rows use fixed-seed keys and contexts of 0, 1, 32 and 255 bytes. Negative cases alter context bytes, move bytes across the context and message boundary, or move the Pure prefix into the message. Two cases extend the context to 256 bytes and exercise the length guard. The `ctxneg-*` inputs match the 34-vector Noble-signed corpus artifact. The `flip-sig-*` and `flip-pk-*` rows flip one bit in the last byte of each structural element of the valid `openssl-message-32` signature (R, the secret leaf and last auth node of FORS trees 0 and 13, the first WOTS chain, the checksum chain and the last auth node of each of the 7 hypertree layers) and in the first and last byte of PK.seed and PK.root. A verifier that skips a layer, compares a truncated root, ignores R or misreads FORS indices accepts some of them, and each must still pay for a full verification. The module fixture uses a deterministic account and deployment address so both action digests can be reproduced off-chain. [Corpus inventory](corpus/SHA256SUMS) · [Upstream pins](pins.lock.json) · [`pq-measure` corpus artifact](https://github.com/siriusthemaster/pq-measure/blob/23769305ac8707866a084b3a59a48a2cf0d2224e/slh/corpus/context-negatives.json)
+
+The [MIT-licensed response files](corpus/mldsa-gas-bench/MANIFEST.json) come from [andreolf/mldsa-gas-bench](https://github.com/andreolf/mldsa-gas-bench/tree/4328ebd719831016b83fc9b93e60bf671aeece7d). For counts 0–4, `andreolf-valid-*` and `andreolf-worst-*` share a public key, a 32-byte message and an empty context. The generator checks the message suffix before extracting each signature from `sm`. Python and OpenSSL verify both verdicts. The inventory covers both complete upstream files, including the 15 unused baselines.
 
 ## EIP-8538 test vectors
 
 [Download the JSON vectors](reports/eip8538_test_vectors.json) · [JSON Schema](schemas/eip8538_test_vectors.schema.json) · [Replay instructions](docs/live-client-benchmarking.md#raw-eip-8538-vectors)
 
-For client tests and `execution-spec-tests` parametrization, pass each `input` directly to the draft precompile and compare the full 32-byte return value with `expected_output`. The export has **92 distinct raw inputs across 98 calls**. The first 96 calls follow the corpus in runner order. Two `supplemental` controls cover a 7,887-byte short call and a positive NIST ACVP signing sample. The export records the `draft_commit`. A state test supplies its own fork, transaction and gas budget.
+For client tests and `execution-spec-tests` parametrization, pass each `input` directly to the draft precompile and compare the full 32-byte return value with `expected_output`. The export has **102 distinct raw inputs across 108 calls**. The first 106 calls follow the corpus in runner order. Two `supplemental` controls cover a 7,887-byte short call and a positive NIST ACVP signing sample. The export records the `draft_commit`. A state test supplies its own fork, transaction and gas budget.
 
 Regenerate with `make export-eip8538` using Python 3.10+ and the pinned files. Run `python3 python/export_eip8538_vectors.py --check` to check for drift without rewriting the report.
 
 ## Interpreting the results
 
-On both forks, `openssl-message-32` uses **826,860 gas** in the Solidity verifier frame. The table covers all measured corpus entries that reach full SLH-DSA verification. The highest-cost sample, `flip-pk-seed-first`, reaches the root comparison and rejects. [Gas report](reports/gas.csv)
+On both forks, `openssl-message-32` uses **826,860 gas** in the Solidity verifier frame. The table covers all measured corpus entries that reach full SLH-DSA verification. The highest-cost sample, `andreolf-worst-0`, fails at the root comparison after consuming **1,148,620 gas**. [Gas report](reports/gas.csv)
 
 | Solidity verification on each fork | Samples | Min | Median | Mean | Max |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Accepted signatures | 27 | 758,525 | 831,645 | 828,233.0 | 880,420 |
-| All full verifications, including rejections | 143 | 758,525 | 826,860 | 825,829.3 | 895,170 |
+| Accepted signatures | 32 | 758,525 | 831,665 | 827,855.5 | 880,420 |
+| All full verifications, including rejections | 153 | 758,525 | 827,569 | 836,215.7 | 1,148,620 |
+
+Across the [five matched pairs](reports/reproduction.md#paired-worst-case-verification), mean SHA-256 calls rose from 2,112 to 3,090 (**1.463068×**). Mean Solidity execution gas rose from 825,817 to 1,143,667 (**1.384892×**) on both forks. Each additional WOTS+ chain step cost 325 gas in these pairs. Fixed work such as decoding the arguments and reading the authentication paths keeps the gas ratio below the hash ratio. The measurement excludes transaction calldata charges. The observed maximum applies to this corpus and gives no upper bound for other inputs.
 
 The Arc simulation replays Solidity-verified fixtures and approximates the published Zero6 tariff. At the pinned Arc revision, well-formed ABI calls with a wrong key or signature length revert with `Error(string)` after the Zero6 base and message charge, and the adapter records `(false, false)`. The pinned EIP-8538 draft returns a successful 32-byte zero word for raw input below 7,888 bytes or signatures that fail verification. Its native base price is unspecified at that revision. [Live client assumptions](docs/live-client-benchmarking.md#pinned-wire-and-gas-assumptions)
 

@@ -9,16 +9,16 @@
     "eip": {"const": "EIP-8538"},
     "draft_commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
     "parameter_set": {"const": "SLH-DSA-SHA2-128s"},
-    "source_corpus_count": {"const": 170},
-    "source_corpus_distinct_input_count": {"const": 163},
-    "exported_vector_count": {"const": 98},
-    "exported_distinct_call_count": {"const": 92},
+    "source_corpus_count": {"const": 180},
+    "source_corpus_distinct_input_count": {"const": 173},
+    "exported_vector_count": {"const": 108},
+    "exported_distinct_call_count": {"const": 102},
     "caveat": {"const": "local differential corpus; native client gas pricing remains open"},
     "vectors": {
-      "description": "96 supported calls in corpus order followed by two supplemental controls. IDs are unique.",
+      "description": "106 supported calls in corpus order followed by two supplemental controls. IDs are unique.",
       "type": "array",
-      "minItems": 98,
-      "maxItems": 98,
+      "minItems": 108,
+      "maxItems": 108,
       "items": {"$ref": "#/$defs/vector"}
     }
   },
@@ -51,7 +51,7 @@
           "additionalProperties": false,
           "required": ["source"],
           "properties": {
-            "source": {"enum": ["acvp", "acvp-derived", "openssl", "derived"]},
+            "source": {"enum": ["acvp", "acvp-derived", "openssl", "derived", "mldsa-gas-bench"]},
             "acvp_ref": {"type": "string", "pattern": "^sig(gen|ver)-tg[0-9]+-tc[0-9]+$"},
             "derived_from": {"type": "string", "pattern": "^sigver-tg[0-9]+-tc[0-9]+$"}
           },

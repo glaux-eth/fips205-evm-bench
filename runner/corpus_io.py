@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 
@@ -10,6 +11,10 @@ ROOT = Path(__file__).resolve().parents[1]
 CORPUS = ROOT / "corpus"
 REPORTS = ROOT / "reports"
 GROUPS = ("pure-empty", "pure-context", "domain-negatives", "malformed")
+BENCH_SOURCE = "mldsa-gas-bench"
+BENCH_ID = re.compile(r"andreolf-(valid|worst)-[0-4]")
+VALID_RSP = "slhdsa_sha2_128s_32.rsp"
+WORST_RSP = "slhdsa_sha2_128s_32_worst.rsp"
 
 
 @cache
@@ -27,6 +32,36 @@ def json_line(row):
 
 def read_acvp(name):
     return json.loads((CORPUS / "acvp" / f"{name}.json").read_bytes())["vectors"]
+
+
+@dataclass(frozen=True)
+class Response:
+    pk: bytes
+    message: bytes
+    sig: bytes
+    hash_calls: int | None
+
+
+def read_rsp(name):
+    """Read the pinned 32-byte-message response file in contiguous count order."""
+    records = []
+    text = (CORPUS / BENCH_SOURCE / name).read_text(encoding="ascii")
+    for block in text.strip().split("\n\n"):
+        lines = [line for line in block.splitlines() if not line.startswith("#")]
+        if not lines:
+            continue
+        fields = dict(line.split(" = ", 1) for line in lines)
+        if len(fields) != len(lines) or int(fields["count"]) != len(records):
+            raise ValueError(f"{name}: duplicate field or unexpected count")
+        pk, msg, sm = (bytes.fromhex(fields[key]) for key in ("pk", "msg", "sm"))
+        if (len(pk) != 32 or len(msg) != 32 or int(fields["mlen"]) != len(msg)
+                or len(sm) != 7856 + len(msg) or not sm.endswith(msg)):
+            raise ValueError(f"{name}: invalid key, message or signed message at count {len(records)}")
+        calls = int(fields["hash_calls"]) if name == WORST_RSP else None
+        records.append(Response(pk, msg, sm[:-len(msg)], calls))
+    if len(records) != {VALID_RSP: 20, WORST_RSP: 5}[name]:
+        raise ValueError(f"{name}: unexpected record count")
+    return records
 
 
 @cache
@@ -48,6 +83,11 @@ def validate(name, row):
         if spec.get("type") == "string" and (type(value) is not str or not re.fullmatch(spec["pattern"], value)):
             raise ValueError(f"{name}: invalid string for {key}")
     if name == "vector":
+        if row["source"] == BENCH_SOURCE or row["id"].startswith("andreolf-"):
+            match = BENCH_ID.fullmatch(row["id"])
+            if (not match or row["source"] != BENCH_SOURCE or row["ctx"] != "0x"
+                    or row["expected"] != (match[1] == "valid")):
+                raise ValueError("vector: invalid mldsa-gas-bench provenance or verdict")
         derived = row["source"] == "acvp-derived"
         projection = re.fullmatch(r"sigver-tg[0-9]+-tc[0-9]+-empty", row["id"]) is not None
         if derived != projection or derived != ("derived_from" in row):
@@ -95,7 +135,24 @@ def checksums(files):
     return "".join(f"{sha256(files[name])}  {name}\n" for name in sorted(files))
 
 
+def verify_bench_inventory():
+    pin = load_pins()["mldsa_gas_bench"]
+    directory = CORPUS / BENCH_SOURCE
+    path = directory / "MANIFEST.json"
+    manifest = json.loads(path.read_bytes())
+    if path != ROOT / pin["manifest"] or any(
+        manifest["source"][field] != pin[field] for field in ("repository", "commit", "license")
+    ):
+        raise ValueError("mldsa-gas-bench manifest differs from the upstream pin")
+    if sorted(item["path"] for item in manifest["files"]) != [VALID_RSP, WORST_RSP]:
+        raise ValueError("unexpected mldsa-gas-bench inventory")
+    for item in manifest["files"]:
+        if "0x" + sha256((directory / item["path"]).read_bytes()) != item["sha256"]:
+            raise ValueError(f'mldsa-gas-bench hash mismatch for {item["path"]}')
+
+
 def verify_inventory():
+    verify_bench_inventory()
     files = {f"{group}.jsonl": (CORPUS / f"{group}.jsonl").read_bytes() for group in GROUPS}
     if set(files) != {p.name for p in CORPUS.glob("*.jsonl")}:
         raise ValueError("unexpected corpus JSONL files")

@@ -6,7 +6,7 @@
   "required": ["id", "source", "pk", "ctx", "message", "sig", "expected"],
   "properties": {
     "id": {"type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"},
-    "source": {"enum": ["acvp", "acvp-derived", "openssl", "derived"]},
+    "source": {"enum": ["acvp", "acvp-derived", "openssl", "derived", "mldsa-gas-bench"]},
     "derived_from": {"type": "string", "pattern": "^sigver-tg[0-9]+-tc[0-9]+$"},
     "pk": {"type": "string", "pattern": "^0x(?:[0-9a-f]{2})*$"},
     "ctx": {"type": "string", "pattern": "^0x(?:[0-9a-f]{2})*$"},

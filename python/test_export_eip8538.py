@@ -105,9 +105,9 @@ class ExportTests(unittest.TestCase):
             self.assertEqual(v["provenance"]["source"], row["source"])
             self.assertEqual(v["provenance"].get("derived_from"), row.get("derived_from"))
             self.assertEqual(v["expected_valid"], row["expected"])
-        self.assertEqual(len(supported), 96)
-        self.assertEqual([v["id"] for v in self.vectors[:96]], supported)
-        self.assertEqual([v["category"] for v in self.vectors[96:]], ["supplemental"] * 2)
+        self.assertEqual(len(supported), 106)
+        self.assertEqual([v["id"] for v in self.vectors[:len(supported)]], supported)
+        self.assertEqual([v["category"] for v in self.vectors[len(supported):]], ["supplemental"] * 2)
         with (REPORTS / "conformance.jsonl").open(encoding="utf-8") as stream:
             verdicts = {r["id"]: r["valid"] for r in map(json.loads, stream)
                         if r["transport"] == "Draft8538Raw" and r["profile"] == "python" and r["supported"]}
@@ -138,6 +138,20 @@ class ExportTests(unittest.TestCase):
         self.assertTrue(control["expected_valid"])
         self.assertEqual(control["provenance"], {"source": "acvp", "acvp_ref": sample["id"]})
         self.assertEqual(control["input"], sample["pk"] + sample["signature"][2:] + sample["message"][2:])
+
+    def test_paired_raw_calls_preserve_provenance(self):
+        for i in range(5):
+            valid, worst = (self.by_id[f"andreolf-{kind}-{i}"] for kind in ("valid", "worst"))
+            for vector in (valid, worst):
+                self.assertEqual(vector["provenance"], {"source": "mldsa-gas-bench"})
+                self.assertEqual(vector["category"], "pure-empty")
+                self.assertEqual(vector["input_length"], 7920)
+                with self.assertRaisesRegex(ValueError, "invalid provenance"):
+                    exporter.provenance(vector["id"], "derived")
+            self.assertEqual(wire(valid)[:32], wire(worst)[:32])
+            self.assertEqual(wire(valid)[7888:], wire(worst)[7888:])
+            self.assertTrue(valid["expected_valid"])
+            self.assertFalse(worst["expected_valid"])
 
     def test_context_and_domain_separation(self):
         for size in (1, 21, 255):
