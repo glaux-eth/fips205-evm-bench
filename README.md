@@ -84,6 +84,7 @@ Each vector's `expected` field gives the Pure verdict. The [conformance report](
 | Empty, 65-byte and 1,024-byte messages | All transports accept the signed messages and reject a flipped bit in the empty message's signature or the final byte of either longer message. |
 
 The [live client benchmarking guide](docs/live-client-benchmarking.md) exports the same inputs for a native client and explains how to report its verdicts and gas separately.
+See the [comparison of Solidity, precompiles, draft EIP-8562 proof frames and recursive STARKs](docs/eip-8562-comparison.md) for call restrictions, signature sizes and gas costs.
 
 [License](LICENSE) · [Notices](NOTICE) · [Security reporting](SECURITY.md)
 
