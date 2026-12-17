@@ -2,7 +2,7 @@
 
 ## Pure Solidity
 
-`GlauxSlhVerifier` verifies `SLH-DSA-SHA2-128s` on Prague, Osaka and compatible EVM L2s without a hard fork. Its [2,058 B runtime](../README.md) uses the SHA-256 precompile. A public key is 32 B and a signature is 7,856 B. Any contract can use `STATICCALL` to check a signature, including ERC-1271 wallets, Safe and ERC-7579 modules, and contracts that validate Capability Fragments.
+`GlauxSlhVerifier` verifies `SLH-DSA-SHA2-128s` on Prague, Osaka and compatible EVM L2s without a hard fork. Its [2,058 B runtime](../README.md) uses the SHA-256 precompile. A public key is 32 B and a signature is 7,856 B. Any contract can use `STATICCALL` to check a signature, including ERC-1271 wallets, Safe and ERC-7579 modules, and contracts that validate [Capability Fragments](https://github.com/glaux-eth/slh-dsa-verifier/blob/main/docs/CAPABILITY_FRAGMENTS.md).
 
 The [benchmark](../README.md#interpreting-the-results) measured identical verifier-frame gas on both forks, excluding transaction calldata charges.
 
@@ -11,7 +11,7 @@ The [benchmark](../README.md#interpreting-the-results) measured identical verifi
 | 32 accepted signatures | 758,525–880,420 | 831,665 |
 | 153 full verifications including rejections | 758,525–1,148,620 | 827,569 |
 
-The [reproduction report](../reports/reproduction.md#standalone-transaction-estimates) records 826,860 gas for `openssl-message-32`. The `pq-stark-prover` quorum cost model uses 856,821 gas per signature as its reference for direct Solidity verification.
+The [reproduction report](../reports/reproduction.md#standalone-transaction-estimates) records 826,860 execution gas for `openssl-message-32` (warm standalone verifier frame). The `pq-stark-prover` quorum cost model uses 856,821 execution gas per signature (matching `slh-dsa-verifier`'s ACVP reference verification sample) for direct Solidity comparison.
 
 ## Circle Arc and draft EIP-8538 precompiles
 
@@ -39,4 +39,4 @@ Five raw 256s signatures alone occupy 5 × 29,792 B = 148,960 B, exceeding [Geth
 [`pq-stark-prover`](https://github.com/glaux-eth/pq-stark-prover) combines SHA2-128s signatures off-chain. A contract verifies one proof on today's EVM without a hard fork.
 
 - **Batch.** An [Ethereum Mainnet transaction](https://etherscan.io/tx/0x7cd002451fa8a1f11860d078981096d83e86a76acc7f07d5939ed9c300690a32) used 4,899,342 gas for 128 signatures, or 38,277 gas per signature rounded up.
-- **Threshold quorum.** The prototype supports up to 128 signers. Its measured fixture used two approvals at capacity 16. The 100,177 B wire proof yielded a 100,696 B signed transaction. The worst-case estimate for that call was 4,725,381 gas (4.73M) with all calldata bytes nonzero and no refund. These figures fit within 128 KiB and [EIP-7825's 16,777,216 gas cap](https://eips.ethereum.org/EIPS/eip-7825). Applying them at capacity 128 is an extrapolation.
+- **Threshold quorum.** The prototype supports up to 128 signers. Its measured fixture used two approvals at capacity 16. The 100,177 B wire proof yielded a 100,696 B signed transaction, with 4,692,557 gas calculated transaction total and 4,725,381 gas (4.73M) worst-case with all calldata bytes nonzero and no refund. These figures fit within 128 KiB and [EIP-7825's 16,777,216 gas cap](https://eips.ethereum.org/EIPS/eip-7825). Applying them at capacity 128 is an extrapolation.
