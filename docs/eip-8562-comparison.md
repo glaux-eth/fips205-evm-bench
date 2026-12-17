@@ -1,0 +1,42 @@
+# Four models for on-chain FIPS 205 SLH-DSA verification
+
+## Pure Solidity
+
+`GlauxSlhVerifier` verifies `SLH-DSA-SHA2-128s` on Prague, Osaka and compatible EVM L2s without a hard fork. Its [2,058 B runtime](../README.md) uses the SHA-256 precompile. A public key is 32 B and a signature is 7,856 B. Any contract can use `STATICCALL` to check a signature, including ERC-1271 wallets, Safe and ERC-7579 modules, and contracts that validate Capability Fragments.
+
+The [benchmark](../README.md#interpreting-the-results) measured identical verifier-frame gas on both forks, excluding transaction calldata charges.
+
+| Samples per fork | Execution gas range | Median |
+| --- | ---: | ---: |
+| 32 accepted signatures | 758,525–880,420 | 831,665 |
+| 153 full verifications including rejections | 758,525–1,148,620 | 827,569 |
+
+The [reproduction report](../reports/reproduction.md#standalone-transaction-estimates) records 826,860 gas for `openssl-message-32`. The `pq-stark-prover` quorum cost model uses 856,821 gas per signature as its reference for direct Solidity verification.
+
+## Circle Arc and draft EIP-8538 precompiles
+
+ERC-1271 wallets, account modules and multisigs can use `STATICCALL` where the chain provides the precompile. Adding one requires a protocol upgrade. Both [interfaces modeled here](live-client-benchmarking.md#pinned-wire-and-gas-assumptions) use SHA2-128s with an empty context.
+
+For a 32-byte message, Circle Arc's Zero6 tariff is 230,006 gas. The pinned EIP-8538 draft leaves the native base price open. The [reported execution gas](../reports/reproduction.md#standalone-transaction-estimates) comes from local Solidity simulations.
+
+## Draft EIP-8562 proof frames
+
+[EIP-8562 (ethereum/EIPs#12945)](https://github.com/ethereum/EIPs/pull/12945) proposes native verification for NIST category 5 keys, including keys held in hardware security modules (HSMs) or key management services (KMSs).
+
+| Parameter set | Provisional address | Public key | Signature | Native verification gas |
+| --- | --- | ---: | ---: | ---: |
+| `SLH-DSA-SHAKE-256s` | `0x81a4` | 64 B | 29,792 B | 215,700 |
+| `SLH-DSA-SHAKE-256f` | `0x81a5` | 64 B | 49,856 B | 447,500 |
+
+Both addresses are **claim-only**. Only an [EIP-8141 proof frame](https://eips.ethereum.org/EIPS/eip-8141#protocol-verifiers) targeting the address directly can invoke the verifier. An ordinary `CALL` or `STATICCALL` fails with an exceptional halt in the callee. Contracts can test a claim with `HASCLAIM`, but cannot use these addresses to inspect arbitrary signatures or verify signatures supplied to ERC-1271.
+
+This separation allows future aggregation to strip signatures from proof frames. EIP-8562 itself retains them.
+
+Five raw 256s signatures alone occupy 5 × 29,792 B = 148,960 B, exceeding [Geth's transaction pool limit](https://github.com/ethereum/go-ethereum/blob/master/core/txpool/legacypool/legacypool.go) for gossip on Ethereum (128 KiB, or 131,072 B). Separately, both tariffs exceed EIP-8141's proposed 100,000 gas public mempool validation budget.
+
+## Recursive STARK aggregation
+
+[`pq-stark-prover`](https://github.com/glaux-eth/pq-stark-prover) combines SHA2-128s signatures off-chain. A contract verifies one proof on today's EVM without a hard fork.
+
+- **Batch.** An [Ethereum Mainnet transaction](https://etherscan.io/tx/0x7cd002451fa8a1f11860d078981096d83e86a76acc7f07d5939ed9c300690a32) used 4,899,342 gas for 128 signatures, or 38,277 gas per signature rounded up.
+- **Threshold quorum.** The prototype supports up to 128 signers. Its measured fixture used two approvals at capacity 16. The 100,177 B wire proof yielded a 100,696 B signed transaction. The worst-case estimate for that call was 4,725,381 gas (4.73M) with all calldata bytes nonzero and no refund. These figures fit within 128 KiB and [EIP-7825's 16,777,216 gas cap](https://eips.ethereum.org/EIPS/eip-7825). Applying them at capacity 128 is an extrapolation.
