@@ -154,12 +154,17 @@ class CuratedSliceTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(), self.rendered)
             subprocess.run([*command, "--check", path], capture_output=True, check=True)
 
-            drifted = self.rendered.rstrip()
-            path.write_bytes(drifted)
-            result = subprocess.run([*command, "--check", path], capture_output=True)
-            self.assertEqual(result.returncode, 1)
-            self.assertIn(b"differs", result.stderr)
-            self.assertEqual(path.read_bytes(), drifted)
+            # A missing final newline, a changed verdict, and an equivalent document in another layout.
+            flipped = self.rendered.replace(b'"expected_valid": true', b'"expected_valid": false', 1)
+            compact = json.dumps(self.document, sort_keys=True).encode("utf-8")
+            for label, drifted in (("newline", self.rendered.rstrip()), ("verdict", flipped), ("layout", compact)):
+                with self.subTest(drift=label):
+                    self.assertNotEqual(drifted, self.rendered)
+                    path.write_bytes(drifted)
+                    result = subprocess.run([*command, "--check", path], capture_output=True)
+                    self.assertEqual(result.returncode, 1)
+                    self.assertIn(b"differs", result.stderr)
+                    self.assertEqual(path.read_bytes(), drifted)
 
             alias = Path(directory) / "published.json"
             alias.symlink_to(exporter.SOURCE)
