@@ -66,11 +66,15 @@ abstract contract ArcDualPathTestBase is CorpusTest {
     }
 
     function assertFallsBack() internal {
+        Vector memory v = probe;
+        // Deploy-time auto-latch must also refuse the current precompile.
+        ArcDualPathSlhVerifier fresh =
+            new ArcDualPathSlhVerifier(solidityVerifier, NATIVE_GAS_LIMIT, v.pk, v.message, v.sig);
+        assertFalse(fresh.nativeLatched());
         assertFalse(dual.nativeLatched());
         assertFalse(dual.nativeHealthy());
         assertFalse(dual.latchNative());
         assertFalse(dual.nativeLatched());
-        Vector memory v = probe;
         vm.expectCall(
             address(solidityVerifier), abi.encodeCall(ISlhVerifier.verifyPure, (v.pk, "", v.message, v.sig)), 1
         );
@@ -231,6 +235,61 @@ contract ArcDualPathGuardsTest is ArcDualPathTestBase {
             address(solidityVerifier), abi.encodeCall(ISlhVerifier.verifyPure, (v.pk, v.ctx, v.message, v.sig)), 1
         );
         assertFalse(dual.verifyPure(v.pk, v.ctx, v.message, v.sig));
+    }
+}
+
+contract ArcDualPathCanonicalReplyTest is ArcDualPathTestBase {
+    function testNoncanonicalPositiveWordFailsHealthCheckAndFallsBack() external {
+        // Positive probe returns word 3 (truthy under `and(1, word)` if `lt(word, 2)` is dropped); flipped returns 0.
+        mockProbeResponses(abi.encode(uint256(3)), abi.encode(uint256(0)));
+        assertFallsBack();
+    }
+
+    function testNoncanonicalFlippedWordFailsHealthCheckAndFallsBack() external {
+        // Positive probe returns 1; flipped returns word 2 (falsy under `and(1, word)` if `lt(word, 2)` is dropped).
+        mockProbeResponses(abi.encode(uint256(1)), abi.encode(uint256(2)));
+        assertFallsBack();
+    }
+
+    function testOversizedReturnFailsHealthCheckAndFallsBack() external {
+        // Positive probe returns 64 bytes with word 0 == 1; flipped returns canonical 32-byte 0.
+        mockProbeResponses(abi.encode(uint256(1), uint256(0)), abi.encode(uint256(0)));
+        assertFallsBack();
+    }
+
+    function mockProbeResponses(bytes memory positiveRet, bytes memory flippedRet) internal {
+        vm.clearMockedCalls();
+        bytes memory pos = abi.encodeCall(IArcSlhPrecompile.verifySlhDsaSha2128s, (probe.pk, probe.message, probe.sig));
+        bytes memory neg = bytes.concat(pos);
+        neg[dual.PROBE_FLIP_INDEX()] = neg[dual.PROBE_FLIP_INDEX()] ^ bytes1(0x01);
+        vm.mockCall(ARC_SLH_PRECOMPILE, pos, positiveRet);
+        vm.mockCall(ARC_SLH_PRECOMPILE, neg, flippedRet);
+    }
+
+    function testLatchedNoncanonicalAnswerFallsBack() external {
+        healthyArc();
+        assertTrue(dual.latchNative());
+        vm.etch(ARC_SLH_PRECOMPILE, hex"60025f5260205ff3");
+        Vector memory v = probe;
+        vm.expectCall(ARC_SLH_PRECOMPILE, bytes(""), 1);
+        vm.expectCall(
+            address(solidityVerifier), abi.encodeCall(ISlhVerifier.verifyPure, (v.pk, "", v.message, v.sig)), 1
+        );
+        assertTrue(dual.verifyPure(v.pk, "", v.message, v.sig));
+        assertTrue(dual.nativeLatched());
+    }
+
+    function testLatchedOversizedAnswerFallsBack() external {
+        healthyArc();
+        assertTrue(dual.latchNative());
+        vm.etch(ARC_SLH_PRECOMPILE, hex"60015f5260405ff3");
+        Vector memory v = probe;
+        vm.expectCall(ARC_SLH_PRECOMPILE, bytes(""), 1);
+        vm.expectCall(
+            address(solidityVerifier), abi.encodeCall(ISlhVerifier.verifyPure, (v.pk, "", v.message, v.sig)), 1
+        );
+        assertTrue(dual.verifyPure(v.pk, "", v.message, v.sig));
+        assertTrue(dual.nativeLatched());
     }
 }
 
