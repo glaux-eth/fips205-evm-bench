@@ -66,7 +66,7 @@ def read_rsp(name):
 
 @cache
 def schema(name):
-    return json.loads((ROOT / "schema" / f"{name}.schema.json").read_bytes())
+    return json.loads((ROOT / "schemas" / f"{name}.schema.json").read_bytes())
 
 
 def validate(name, row):
