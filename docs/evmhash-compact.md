@@ -15,6 +15,8 @@ Use the kit’s Foundry 1.7.1 and cached solc 0.8.28. From the kit root, set `re
 )
 ```
 
-Expect `FORK prague` and `FORK osaka` respectively, both with `E0Compact openssl-message-32 verifier gas 560745`. Compare the GlauxPure frame of 826,860 in the kit’s reproduction report. The frame excludes the outer call and transaction charges. The comparison checks the SHA-256 of the 3,905-byte runtime and the 8,196-byte ABI payload, then requires a canonical true and a canonical false after flipping the low bit of the first message byte. It installs bytes only in Foundry test memory. With the variable unset the optional test skips. No runtime download or new filesystem permission is needed by Forge.
+Expect `FORK prague` and `FORK osaka` respectively, both with `E0Compact openssl-message-32 verifier gas 560745`. On this fixture, `E0Compact` uses **560,745 gas** and `GlauxSlhVerifier` (`GlauxPure`) uses **826,860 gas**. Both measurements exclude the outer call and transaction charges. The [reproduction report](../reports/reproduction.md) gives a median of **831,665 gas** for `GlauxSlhVerifier` across 32 accepted vector entries per fork.
+
+The comparison checks the SHA-256 of the 3,905-byte runtime and the 8,196-byte ABI payload, then requires a canonical true and a canonical false after flipping the low bit of the first message byte. It installs bytes only in Foundry test memory. With the variable unset the optional test skips. No runtime download or new filesystem permission is needed by Forge.
 
 See the [deterministic generator](https://github.com/mickeyjoes/evmhash/blob/v0.1.0/implementation/assemble.py) and [benchmark evidence](https://github.com/mickeyjoes/evmhash/blob/v0.1.0/analysis/BENCHMARK.md) for source, scope and prior work. These two checks cover a single fixture and its mutation.
