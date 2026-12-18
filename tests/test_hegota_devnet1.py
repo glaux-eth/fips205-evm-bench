@@ -16,8 +16,10 @@ from scripts import bench_hegota_devnet1 as bench
 class ModelTests(unittest.TestCase):
     def test_profiles_and_hash_schedule(self):
         rows = bench.report()["profiles"]
-        lean = list(sweep.lean())
-        for row, work, n, k, height in zip(rows, lean[::-1], (20, 18), (17, 16), (30, 28)):
+        lean = {work.name: work for work in sweep.lean()}
+        for row, name, n, k, height in zip(rows, ("lean-160", "lean-eip8141"),
+                                           (20, 18), (17, 16), (30, 28)):
+            work = lean[name]
             estimate = sweep.estimate(work, bench.PRICES)
             self.assertEqual(row["signature_bytes"], n * (1 + 11 * k + 6 * n + height) + 12)
             self.assertEqual(row["public_key_bytes"], 2 * n)
@@ -66,7 +68,8 @@ class ModelTests(unittest.TestCase):
 
 class CliTests(unittest.TestCase):
     def cli(self, *args):
-        return subprocess.run([sys.executable, bench.__file__, *args], text=True, capture_output=True)
+        return subprocess.run([sys.executable, bench.__file__, *args], text=True,
+                              encoding="utf-8", capture_output=True)
 
     def test_json_and_document(self):
         result = self.cli("--json")
@@ -81,7 +84,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_check_and_write(self):
-        with TemporaryDirectory(dir=bench.NOTE.parents[1]) as tmp, patch.object(bench, "NOTE", Path(tmp) / "note.md"):
+        with TemporaryDirectory() as tmp, patch.object(bench, "NOTE", Path(tmp) / "note.md"):
             intro = b"# Example\n\n" + bench.MARKER
             bench.NOTE.write_bytes(intro + b"stale")
             with patch.object(sys, "argv", ["bench", "--check"]), patch("sys.stderr"):
@@ -91,6 +94,31 @@ class CliTests(unittest.TestCase):
             with patch.object(sys, "argv", ["bench", "--write"]), patch("sys.stdout"):
                 self.assertEqual(bench.main(), 0)
             self.assertEqual(bench.NOTE.read_bytes(), intro + self.cli().stdout.encode())
+
+    def test_invalid_or_missing_note_marker(self):
+        with TemporaryDirectory() as tmp, patch.object(bench, "NOTE", Path(tmp) / "note.md"):
+            for contents in (None, b"# Missing marker\n", bench.MARKER * 2):
+                with self.subTest(contents=contents):
+                    if contents is not None:
+                        bench.NOTE.write_bytes(contents)
+                    for flag in ("--check", "--write"):
+                        with patch.object(sys, "argv", ["bench", flag]), patch("sys.stderr"):
+                            with self.assertRaises(SystemExit) as error:
+                                bench.main()
+                            self.assertEqual(error.exception.code, 1)
+                    if contents is not None:
+                        self.assertEqual(bench.NOTE.read_bytes(), contents)
+
+    def test_mutually_exclusive_flags(self):
+        result = self.cli("--json", "--check")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("not allowed with argument", result.stderr)
+
+    def test_markdown_stdout_with_ascii_locale(self):
+        result = subprocess.run([sys.executable, "-X", "utf8=0", bench.__file__],
+                                capture_output=True, env={"PYTHONIOENCODING": "ascii"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, bench.markdown(bench.report()).encode("utf-8"))
 
 
 if __name__ == "__main__":
