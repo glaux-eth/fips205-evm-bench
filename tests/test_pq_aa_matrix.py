@@ -37,7 +37,7 @@ class MatrixTests(unittest.TestCase):
 
     def test_json_schema_and_values(self):
         result = subprocess.run([sys.executable, matrix.__file__, "--json"],
-                                capture_output=True, text=True)
+                                capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(result.returncode, 0, result.stderr)
         data = json.loads(result.stdout)
         self.assertEqual(set(data), {"forks", "rows", "cpu_benchmark"})
