@@ -1,6 +1,6 @@
 # FIPS 205 EVM benchmark kit
 
-Pure Solidity verification of a FIPS 205 `SLH-DSA-SHA2-128s` signature costs **826,860 gas** for the `openssl-message-32` fixture on both Prague and Osaka. The median is **831,665 gas** across 32 accepted vector entries per fork. These local EVM measurements cover the verifier frame and exclude transaction and calldata charges. [Gas report](reports/gas.csv) · [Reproduction summary](reports/reproduction.md)
+The Pure Solidity verifier `GlauxSlhVerifier` uses **826,860 gas** to verify the FIPS 205 `SLH-DSA-SHA2-128s` fixture `openssl-message-32` on both Prague and Osaka. Its median is **831,665 gas** across 32 accepted vector entries per fork. These local EVM measurements cover the verifier frame and exclude transaction and calldata charges. [Gas report](reports/gas.csv) · [Reproduction summary](reports/reproduction.md)
 
 **Rejecting a crafted invalid signature cost 1,148,620 gas (+351,000 gas)** in the highest-cost matched pair on both forks. The valid signature cost **797,620 gas** with the same public key, message and context. This measured rejection cost informs denial-of-service analysis and precompile pricing. [Paired verification results](reports/reproduction.md#paired-worst-case-verification)
 
@@ -51,10 +51,12 @@ Regenerate with `make export-eip8538` using Python 3.10+ and the pinned files. R
 
 Each vector entry contributes one sample per fork. The 32 accepted entries represent 28 distinct inputs. The table covers the corpus entries that reach full SLH-DSA verification. The highest-cost sample, `andreolf-worst-0`, fails at the root comparison. [Gas report](reports/gas.csv)
 
-| Solidity verification on each fork | Samples | Min | Median | Mean | Max |
+| `GlauxSlhVerifier` on each fork | Samples | Min | Median | Mean | Max |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Accepted vector entries | 32 | 758,525 | 831,665 | 827,855.5 | 880,420 |
 | All full verifications, including rejections | 153 | 758,525 | 827,569 | 836,215.7 | 1,148,620 |
+
+On `openssl-message-32`, the [optional EVMHASH comparison](docs/evmhash-compact.md) measures **560,745 gas** for `E0Compact` and **826,860 gas** for `GlauxSlhVerifier` using the same ABI and verifier-frame meter. Only `GlauxSlhVerifier` contributes to the table above.
 
 Across the [five matched pairs](reports/reproduction.md#paired-worst-case-verification), mean SHA-256 calls rose from 2,112 to 3,090 (**1.463068×**). Mean Solidity execution gas rose from 825,817 to 1,143,667 (**1.384892×**) on both forks. Each additional WOTS+ chain step cost 325 gas in these pairs. Fixed work such as decoding the arguments and reading the authentication paths keeps the gas ratio below the hash ratio. The measurement excludes transaction calldata charges. The observed maximum applies to this corpus and gives no upper bound for other inputs.
 
@@ -91,7 +93,11 @@ The Arc fixture simulation used **231,102 gas** for `openssl-message-32` on each
 
 ## Circle Arc adapter and module
 
-Arc's precompile at `0x1800000000000000000000000000000000000004` accepts three arguments and verifies Pure signatures with an empty context. `ArcDualPathSlhVerifier` keeps the four-argument interface for callers. Each request that uses the native path first makes two probe calls to check that Arc accepts a known signature and rejects it with a flipped message bit. Nonempty contexts, failed probes and native calls without a usable answer go to the Solidity fallback with the original inputs. [Dual-path verifier](contracts/arc/ArcDualPathSlhVerifier.sol) · [Arc precompile source](https://github.com/circlefin/arc-node/blob/69280c041718ae59a638fb4dd5744e70a12cf5b0/crates/pq-precompile/src/lib.rs)
+Arc's [precompile](https://github.com/circlefin/arc-node/blob/69280c041718ae59a638fb4dd5744e70a12cf5b0/crates/pq-precompile/src/lib.rs) at `0x1800000000000000000000000000000000000004` accepts three arguments and verifies Pure signatures with an empty context. [`ArcDualPathSlhVerifier`](contracts/arc/ArcDualPathSlhVerifier.sol) keeps the four-argument `verifyPure` interface. Nonempty contexts, keys other than 32 bytes and signatures other than 7,856 bytes go straight to `FALLBACK_VERIFIER` with the original inputs.
+
+At deployment, `nativeHealthy()` checks that Arc accepts a known signature and rejects it after a message bit flips. Success sets `nativeLatched` permanently and emits `NativePrecompileLatched`. If Arc activates later, anyone can call `latchNative()` to repeat the check and set the latch. A failed check returns `false` and leaves the latch unchanged.
+
+`verifyPure` is always read-only. While unlatched, it probes on each eligible request. A failed probe sends the request to Solidity. A successful probe takes two calls before the actual verification. **Once latched, each eligible request makes one native call.** The adapter trusts any canonical boolean verdict, including `false`, without rechecking the precompile. A revert, missing answer or malformed return still triggers the Solidity fallback.
 
 `ArcSlhPqModule` v2 binds 2-of-m approvals to the chain ID, account, module deployment, and action fields in a 32-byte digest. Signers use an empty FIPS 205 context for transfers and ERC-1271 approvals, so both verifier paths receive the same signed digest. `SIGNER_SET_HASH` is immutable and independent of `GlauxAccount`'s `PQ_ROOT_SLOT`. Reserve rotation through `pqCert` requires a separate `pqSetModule` update to change the module's signers. [Arc account module](contracts/arc/ArcSlhPqModule.sol)
 

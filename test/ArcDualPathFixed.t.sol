@@ -66,7 +66,10 @@ abstract contract ArcDualPathTestBase is CorpusTest {
     }
 
     function assertFallsBack() internal {
+        assertFalse(dual.nativeLatched());
         assertFalse(dual.nativeHealthy());
+        assertFalse(dual.latchNative());
+        assertFalse(dual.nativeLatched());
         Vector memory v = probe;
         vm.expectCall(
             address(solidityVerifier), abi.encodeCall(ISlhVerifier.verifyPure, (v.pk, "", v.message, v.sig)), 1
@@ -75,8 +78,60 @@ abstract contract ArcDualPathTestBase is CorpusTest {
     }
 }
 
+contract ArcNativeLatchTest is ArcDualPathTestBase {
+    function testHealthyAtDeploymentLatchesImmediately() external {
+        healthyArc();
+        Vector memory v = probe;
+        vm.expectEmit();
+        emit ArcDualPathSlhVerifier.NativePrecompileLatched(ARC_SLH_PRECOMPILE);
+        ArcDualPathSlhVerifier deployed =
+            new ArcDualPathSlhVerifier(solidityVerifier, NATIVE_GAS_LIMIT, v.pk, v.message, v.sig);
+        assertTrue(deployed.nativeLatched());
+        assertSingleNativeCall(deployed, v);
+    }
+
+    function testAnyoneCanLatchAfterActivation() external {
+        assertFalse(dual.nativeLatched());
+        ArcZero6Fixture arc = healthyArc();
+        Vector memory v = fixture("pure-empty", "openssl-leading-zero");
+        register(arc, solidityVerifier, v);
+        vm.expectEmit(address(dual));
+        emit ArcDualPathSlhVerifier.NativePrecompileLatched(ARC_SLH_PRECOMPILE);
+        vm.prank(address(0xBEEF));
+        assertTrue(dual.latchNative());
+        assertTrue(dual.nativeLatched());
+        assertSingleNativeCall(dual, v);
+    }
+
+    function assertSingleNativeCall(ArcDualPathSlhVerifier verifier, Vector memory v) internal {
+        // Match every payload to count both probe vectors as well as the actual request.
+        vm.expectCall(ARC_SLH_PRECOMPILE, bytes(""), 1);
+        vm.expectCall(address(solidityVerifier), bytes(""), 0);
+        assertTrue(verifier.verifyPure(v.pk, v.ctx, v.message, v.sig));
+    }
+
+    function testMissingPrecompileCannotLatch() external {
+        assertFallsBack();
+    }
+
+    function testLostPrecompileFallsBackWithoutClearingLatch() external {
+        healthyArc();
+        assertTrue(dual.latchNative());
+        vm.etch(ARC_SLH_PRECOMPILE, hex"");
+        assertFalse(dual.latchNative());
+        assertTrue(dual.nativeLatched());
+
+        Vector memory v = probe;
+        vm.expectCall(ARC_SLH_PRECOMPILE, bytes(""), 1);
+        vm.expectCall(
+            address(solidityVerifier), abi.encodeCall(ISlhVerifier.verifyPure, (v.pk, "", v.message, v.sig)), 1
+        );
+        assertTrue(dual.verifyPure(v.pk, "", v.message, v.sig));
+    }
+}
+
 contract ArcDualPathFixedTest is ArcDualPathTestBase {
-    function testNativeUsesThreeArgumentsAndSavesGas() external {
+    function testUnlatchedNativeUsesThreeArgumentsAndSavesGas() external {
         Vector memory v = fixture("pure-empty", "openssl-leading-zero");
         bytes memory positive =
             abi.encodeCall(IArcSlhPrecompile.verifySlhDsaSha2128s, (probe.pk, probe.message, probe.sig));
@@ -102,6 +157,7 @@ contract ArcDualPathFixedTest is ArcDualPathTestBase {
         bool verdict = dual.verifyPure(v.pk, "", v.message, v.sig);
         uint256 nativeGas = beforeCall - gasleft();
         assertTrue(verdict);
+        assertFalse(dual.nativeLatched());
         assertGt(nativeGas, 3 * 230_006);
         assertLt(nativeGas, fallbackGas);
         console2.log("Dual-path simulated native gas", nativeGas);
@@ -110,22 +166,13 @@ contract ArcDualPathFixedTest is ArcDualPathTestBase {
 
     function testNonemptyContextPreservesPureEncoding() external {
         healthyArc();
+        assertTrue(dual.latchNative());
         Vector memory v = fixture("pure-context", "context-255-bound");
         vm.expectCall(
             address(solidityVerifier), abi.encodeCall(ISlhVerifier.verifyPure, (v.pk, v.ctx, v.message, v.sig)), 1
         );
         vm.expectCall(ARC_SLH_PRECOMPILE, bytes(""), 0);
         assertTrue(dual.verifyPure(v.pk, v.ctx, v.message, v.sig));
-    }
-
-    function testAlwaysTrueFailsHealthCheckAndFallsBack() external {
-        vm.etch(ARC_SLH_PRECOMPILE, hex"60015f5260205ff3");
-        assertFallsBack();
-    }
-
-    function testWrongAbiFailsHealthCheckAndFallsBack() external {
-        vm.etch(ARC_SLH_PRECOMPILE, type(WrongArcAbi).runtimeCode);
-        assertFallsBack();
     }
 
     function testHealthyTargetWithoutAnswerFallsBack() external {
@@ -139,6 +186,7 @@ contract ArcDualPathFixedTest is ArcDualPathTestBase {
 
     function testNativeFalseIsACompleteAnswer() external {
         ArcZero6Fixture arc = healthyArc();
+        assertTrue(dual.latchNative());
         Vector memory v = fixture("pure-context", "context-21-stripped");
         register(arc, solidityVerifier, v);
         vm.expectCall(address(solidityVerifier), bytes(""), 0);
@@ -153,6 +201,16 @@ contract ArcDualPathFixedTest is ArcDualPathTestBase {
 }
 
 contract ArcDualPathGuardsTest is ArcDualPathTestBase {
+    function testAlwaysTrueFailsHealthCheckAndFallsBack() external {
+        vm.etch(ARC_SLH_PRECOMPILE, hex"60015f5260205ff3");
+        assertFallsBack();
+    }
+
+    function testWrongAbiFailsHealthCheckAndFallsBack() external {
+        vm.etch(ARC_SLH_PRECOMPILE, type(WrongArcAbi).runtimeCode);
+        assertFallsBack();
+    }
+
     function testAlwaysFalseFailsHealthCheckAndFallsBack() external {
         vm.etch(ARC_SLH_PRECOMPILE, hex"5f5f5260205ff3");
         assertFallsBack();
@@ -160,6 +218,7 @@ contract ArcDualPathGuardsTest is ArcDualPathTestBase {
 
     function testMalformedLengthsSkipNative() external {
         healthyArc();
+        assertTrue(dual.latchNative());
         assertSkipsNative(fixture("malformed", "key-short"));
         assertSkipsNative(fixture("malformed", "signature-long"));
     }

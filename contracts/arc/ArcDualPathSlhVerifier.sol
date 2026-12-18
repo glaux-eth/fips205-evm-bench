@@ -6,7 +6,7 @@ import {IArcSlhPrecompile, ARC_SLH_PRECOMPILE} from "./IArcSlhPrecompile.sol";
 import {BoolStaticCall} from "../BoolStaticCall.sol";
 
 /// @title Dual-path SLH-DSA-SHA2-128s verifier for Arc
-/// @notice Uses Arc's precompile for empty-context signatures when a two-vector health probe passes.
+/// @notice Uses Arc's precompile for empty-context signatures after a live or latched two-vector probe.
 /// All other requests use the configured Pure verifier.
 /// @dev The fallback validates the empty-context probe and rejects its flipped-message counterpart at
 /// construction. The pointer stores the positive probe in Arc's three-argument ABI. The probe checks
@@ -15,6 +15,11 @@ contract ArcDualPathSlhVerifier is ISlhVerifier {
     error BadProbeShape();
     error ProbeRejectedByFallback();
     error FlippedProbeAcceptedByFallback();
+
+    event NativePrecompileLatched(address indexed precompile);
+
+    /// @notice Once set, eligible verifications trust the precompile without repeating the probe.
+    bool public nativeLatched;
 
     /// @notice The deployed pure-Solidity `GlauxSlhVerifier`.
     ISlhVerifier public immutable FALLBACK_VERIFIER;
@@ -65,6 +70,22 @@ contract ArcDualPathSlhVerifier is ISlhVerifier {
         PROBE_SIG = keccak256(sig);
         PROBE_POINTER = pointer;
         PROBE_FLIP_INDEX = flipIndex;
+        _latchNative();
+    }
+
+    /// @notice Anyone can latch the precompile after activation. Returns the current probe result.
+    /// @dev A failed recheck never clears the latch.
+    function latchNative() external returns (bool) {
+        return _latchNative();
+    }
+
+    function _latchNative() private returns (bool) {
+        if (!nativeHealthy()) return false;
+        if (!nativeLatched) {
+            nativeLatched = true;
+            emit NativePrecompileLatched(ARC_SLH_PRECOMPILE);
+        }
+        return true;
     }
 
     /// @inheritdoc ISlhVerifier
@@ -75,7 +96,7 @@ contract ArcDualPathSlhVerifier is ISlhVerifier {
         view
         returns (bool)
     {
-        if (ctx.length == 0 && pk.length == 32 && sig.length == 7856 && nativeHealthy()) {
+        if (ctx.length == 0 && pk.length == 32 && sig.length == 7856 && (nativeLatched || nativeHealthy())) {
             (bool answered, bool verdict) =
                 _native(abi.encodeCall(IArcSlhPrecompile.verifySlhDsaSha2128s, (pk, m, sig)));
             if (answered) return verdict;

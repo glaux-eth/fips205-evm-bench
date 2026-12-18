@@ -4,14 +4,16 @@
 
 `GlauxSlhVerifier` verifies `SLH-DSA-SHA2-128s` on Prague, Osaka and compatible EVM L2s without a hard fork. Its [2,058 B runtime](../README.md) uses the SHA-256 precompile. A public key is 32 B and a signature is 7,856 B. Any contract can use `STATICCALL` to check a signature, including ERC-1271 wallets, Safe and ERC-7579 modules, and contracts that validate [Capability Fragments](https://github.com/glaux-eth/slh-dsa-verifier/blob/main/docs/CAPABILITY_FRAGMENTS.md).
 
-The [benchmark](../README.md#interpreting-the-results) measured identical verifier-frame gas on both forks, excluding transaction calldata charges.
+The [benchmark](../README.md#interpreting-the-results) measured identical verifier-frame gas for `GlauxSlhVerifier` on both forks, excluding transaction and calldata charges.
 
 | Samples per fork | Execution gas range | Median |
 | --- | ---: | ---: |
-| 32 accepted signatures | 758,525–880,420 | 831,665 |
+| 32 accepted vector entries | 758,525–880,420 | 831,665 |
 | 153 full verifications including rejections | 758,525–1,148,620 | 827,569 |
 
-The [reproduction report](../reports/reproduction.md#standalone-transaction-estimates) records 826,860 execution gas for `openssl-message-32` (warm standalone verifier frame). The `pq-stark-prover` quorum cost model uses 856,821 execution gas per signature (matching `slh-dsa-verifier`'s ACVP reference verification sample) for direct Solidity comparison.
+For the single `openssl-message-32` fixture, the [reproduction report](../reports/reproduction.md#standalone-transaction-estimates) records **826,860 gas** for `GlauxSlhVerifier` (`GlauxPure`). The [optional EVMHASH replay](evmhash-compact.md) records **560,745 gas** for `E0Compact` on the same input with the same verifier-frame meter. The table above covers only `GlauxSlhVerifier`.
+
+The `pq-stark-prover` quorum cost model uses 856,821 execution gas per signature for direct Solidity comparison, based on a separate ACVP reference sample from `slh-dsa-verifier`.
 
 ## Circle Arc and draft EIP-8538 precompiles
 
