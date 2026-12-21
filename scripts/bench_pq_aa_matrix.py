@@ -12,11 +12,11 @@ NOTE = Path(__file__).resolve().parents[1] / "docs/pq-aa-comparison-matrix.md"
 EXECUTION = 856_821
 SIGNATURE_BYTES = 7_856
 TX_BASE = 21_000
-QUORUM_ACTUAL = 4_692_557
-QUORUM_WORST = 4_725_381
+QUORUM_ACTUAL = 5_474_744
+QUORUM_WORST = 5_490_276
 BATCH_TOTAL = 4_899_342
 BATCH_SIZE = 128
-WIRE_PROOF_BYTES = 100_177
+WIRE_PROOF_BYTES = 103_993
 CALLDATA_GAS_PER_BYTE = 16
 QUORUM_THRESHOLD = 9
 QUORUM_SIGNERS = 12
@@ -99,13 +99,13 @@ I compare different authentication paths, not interchangeable signature schemes 
 | Standalone `SLH-DSA-SHA2-128s` Solidity | measured | {rows[0]["median_execution_gas"]:,} median verifier-frame gas over {rows[0]["accepted_signatures"]} accepted signatures on Prague and Osaka; excludes transaction calldata | `GlauxSlhVerifier`: {rows[0]["runtime_bytes"]:,} B runtime, {SIGNATURE_BYTES:,} B signature |
 | SLH-DSA Capability Fragments | measured (external repo) | {rows[1]["fragment_of_warm_gas"]:,} warm `fragmentOf`; {rows[1]["execute_fragment_gas"]:,} `executeFragment` | Separate operations; not a single per-signature total |
 | `pq-stark-prover v0.3.1` recursive batch | measured | {BATCH_TOTAL:,} Mainnet transaction gas; {rows[2]["gas_per_signature_rounded_up"]:,} gas/signature rounded up | {BATCH_SIZE} signatures; off-chain proving excluded |
-| Zero-DKG STARK Quorum | computed | {QUORUM_ACTUAL:,} transaction gas from measured execution and actual calldata; {QUORUM_WORST:,} worst-case transaction gas | Capacity {q["fixture_capacity"]} fixture, {q["fixture_approvals"]} approvals; {q["threshold"]}-of-{q["signers"]} and threshold comparisons modeled below |
+| Zero-DKG STARK Quorum (`v0.5.0` blinded) | computed | {QUORUM_ACTUAL:,} transaction gas from measured execution and actual calldata; {QUORUM_WORST:,} worst-case transaction gas | Capacity {q["fixture_capacity"]} fixture, {q["fixture_approvals"]} approvals; {q["threshold"]}-of-{q["signers"]} and threshold comparisons modeled below |
 | `leanSPHINCS-160` on EIP-8563 | tariff/floor | {rows[4]["hash_gas_floor"]:,} hash gas = {rows[4]["permutations"]:,} permutations × {rows[4]["gas_per_permutation"]} gas | {rows[4]["signature_bytes"]:,} B signature; `lean-eip8141`: {lean["permutations"]:,} permutations, {lean["hash_gas_floor"]:,} gas, {lean["signature_bytes"]:,} B; excludes sponge framing and other verification costs |
 | EIP-8562 proof-frame verifiers | tariff/floor | {rows[5]["shake_256s_gas"]:,} / {rows[5]["shake_256f_gas"]:,} proposed gas tariffs | SHAKE-256s / SHAKE-256f, category 5; claim-only proof frames |
 
 ## Quorum comparison
 
-I use the [quorum cost model](https://ethresear.ch/t/zero-dkg-hash-only-post-quantum-threshold-quorums-on-todays-evm-4-69m-gas-t-5-break-even/26464). The {q["transaction_gas_actual_calldata"]:,} figure is a calculated transaction total, using measured capacity-{q["fixture_capacity"]} execution, the actual calldata mix and refund; the {q["transaction_gas_worst_case"]:,} figure assumes all calldata bytes are nonzero and no refund. For direct verification I use {TX_BASE:,} transaction base gas plus `t × ({EXECUTION:,} + {CALLDATA_GAS_PER_BYTE} × {SIGNATURE_BYTES:,})` gas, with all signature bytes nonzero. This is a model, not the standalone median above. It omits other transaction-specific overhead and assumes the fixture cost is fixed as the threshold changes.
+I use the [quorum cost model](https://ethresear.ch/t/zero-dkg-hash-only-post-quantum-threshold-quorums-on-todays-evm-4-69m-gas-t-5-break-even/26464) updated to the [`pq-stark-prover v0.5.0`](https://github.com/glaux-eth/pq-stark-prover/releases/tag/v0.5.0) blinded quorum fixture. The {q["transaction_gas_actual_calldata"]:,} figure is a calculated transaction total, using measured capacity-{q["fixture_capacity"]} execution, the actual calldata mix and no refund; the {q["transaction_gas_worst_case"]:,} figure assumes all calldata bytes are nonzero and no refund. For direct verification I use {TX_BASE:,} transaction base gas plus `t × ({EXECUTION:,} + {CALLDATA_GAS_PER_BYTE} × {SIGNATURE_BYTES:,})` gas, with all signature bytes nonzero. This is a model, not the standalone median above. It omits other transaction-specific overhead and assumes the fixture cost is fixed as the threshold changes.
 
 The first strict gas win is **t-star = {q["gas_break_even_strict"]}**: direct verification at {q["gas_break_even_strict"] - 1} costs {direct_gas(q["gas_break_even_strict"] - 1):,} gas and at {q["gas_break_even_strict"]} costs {direct_gas(q["gas_break_even_strict"]):,} gas, against {QUORUM_WORST:,} gas. The first strict raw signature-data win is **t-star = {q["calldata_break_even_strict"]}**, comparing the {q["wire_proof_bytes"]:,} B wire proof with `t × {SIGNATURE_BYTES:,} B`; this is not a full transaction-size comparison. For {q["threshold"]}-of-{q["signers"]}, direct verification costs {q["direct_9_gas"]:,} gas, or **{float(ratio):.2f}×** the quorum worst-case total (exact ratio `{ratio}`). The measured fixture has {q["fixture_approvals"]} approvals, so the {q["threshold"]}-of-{q["signers"]} figure is an extrapolation. Using the worst-case quorum total increases the denominator and biases the ratio downward relative to the actual-calldata quorum total. For the modeled proof and signatures, the EIP-7623 calldata floor is non-binding: even an all-nonzero payload floor is below the modeled execution-inclusive totals; other transaction data could change that conclusion.
 

@@ -18,12 +18,12 @@ class MatrixTests(unittest.TestCase):
     def test_quorum_ratios_and_thresholds(self):
         q = matrix.report()["rows"][3]
         self.assertEqual(q["direct_9_gas"], 8_863_653)
-        self.assertEqual(Fraction(q["ratio_9_of_12_exact"]), Fraction(8_863_653, 4_725_381))
-        self.assertEqual(f'{float(Fraction(q["ratio_9_of_12_exact"])):.2f}', "1.88")
-        self.assertEqual(q["gas_break_even_strict"], 5)
-        self.assertLess(matrix.direct_gas(4), matrix.QUORUM_WORST)
-        self.assertGreater(matrix.direct_gas(5), matrix.QUORUM_WORST)
-        self.assertEqual(q["calldata_break_even_strict"], 13)
+        self.assertEqual(Fraction(q["ratio_9_of_12_exact"]), Fraction(8_863_653, 5_490_276))
+        self.assertEqual(f'{float(Fraction(q["ratio_9_of_12_exact"])):.2f}', "1.61")
+        self.assertEqual(q["gas_break_even_strict"], 6)
+        self.assertLess(matrix.direct_gas(5), matrix.QUORUM_WORST)
+        self.assertGreater(matrix.direct_gas(6), matrix.QUORUM_WORST)
+        self.assertEqual(q["calldata_break_even_strict"], 14)
         self.assertLess((q["calldata_break_even_strict"] - 1) * matrix.SIGNATURE_BYTES, q["wire_proof_bytes"])
         self.assertGreater(q["calldata_break_even_strict"] * matrix.SIGNATURE_BYTES, q["wire_proof_bytes"])
 
