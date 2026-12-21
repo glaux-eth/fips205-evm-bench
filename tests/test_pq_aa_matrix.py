@@ -15,17 +15,43 @@ from scripts import bench_pq_aa_matrix as matrix
 
 
 class MatrixTests(unittest.TestCase):
+    def test_blinded_quorum_fixture(self):
+        data = matrix.report()
+        q = data["rows"][3]
+        self.assertEqual(q["version"], "v0.5.1")
+        self.assertEqual(q["source"], "https://github.com/glaux-eth/pq-stark-prover/releases/tag/v0.5.1")
+        self.assertEqual((q["fixture_capacity"], q["fixture_approvals"]), (16, 2))
+        self.assertEqual((q["wire_proof_bytes"], q["calldata_bytes"], q["signed_tx_bytes"]),
+                         (103_993, 104_388, 104_504))
+        self.assertEqual((q["verify_gas"], q["execute_gas"]), (3_110_749, 3_224_648))
+        self.assertEqual((q["fixture_zero_bytes"], q["fixture_refund_gas"]), (1_061, 2_800))
+        self.assertEqual(q["transaction_gas_actual_calldata"], 4_900_324)
+        self.assertEqual(q["transaction_gas_worst_case"], 4_915_856)
+        self.assertEqual((q["eip_7825_cap"], q["worst_case_cap_percent"]), (16_777_216, 29.3))
+        note = matrix.markdown(data)
+        for value in (q["source"], "3,110,749", "3,224,648", "4,900,324", "4,915,856", "29.3%"):
+            self.assertIn(value, note)
+
     def test_quorum_ratios_and_thresholds(self):
-        q = matrix.report()["rows"][3]
+        data = matrix.report()
+        q = data["rows"][3]
         self.assertEqual(q["direct_9_gas"], 8_863_653)
-        self.assertEqual(Fraction(q["ratio_9_of_12_exact"]), Fraction(8_863_653, 5_490_276))
-        self.assertEqual(f'{float(Fraction(q["ratio_9_of_12_exact"])):.2f}', "1.61")
-        self.assertEqual(q["gas_break_even_strict"], 6)
-        self.assertLess(matrix.direct_gas(5), matrix.QUORUM_WORST)
-        self.assertGreater(matrix.direct_gas(6), matrix.QUORUM_WORST)
+        self.assertEqual(Fraction(q["ratio_9_of_12_exact"]), Fraction(8_863_653, 4_915_856))
+        self.assertIn("1.8031×", matrix.markdown(data))
+        self.assertEqual(q["gas_break_even_strict"], 5)
+        self.assertLess(matrix.direct_gas(4), matrix.QUORUM_WORST)
+        self.assertGreater(matrix.direct_gas(5), matrix.QUORUM_WORST)
         self.assertEqual(q["calldata_break_even_strict"], 14)
-        self.assertLess((q["calldata_break_even_strict"] - 1) * matrix.SIGNATURE_BYTES, q["wire_proof_bytes"])
-        self.assertGreater(q["calldata_break_even_strict"] * matrix.SIGNATURE_BYTES, q["wire_proof_bytes"])
+        for size in (q["wire_proof_bytes"], q["calldata_bytes"]):
+            self.assertLess(13 * matrix.SIGNATURE_BYTES, size)
+            self.assertGreater(14 * matrix.SIGNATURE_BYTES, size)
+
+    def test_compact_replay_note(self):
+        note = matrix.markdown(matrix.report())
+        self.assertIn("(evmhash-compact.md)", note)
+        for value in ("openssl-message-32", "E0Compact", "unaudited", "3,905 B", "560,745",
+                      "GlauxSlhVerifier", "2,058 B", "826,860"):
+            self.assertIn(value, note)
 
     def test_strict_win_ties_and_invalid_inputs(self):
         self.assertEqual(matrix.first_strict_win(100, 0, 20), 6)
@@ -84,8 +110,11 @@ class MatrixTests(unittest.TestCase):
             (r"cost model uses ([\d,]+) execution gas", matrix.EXECUTION),
             (r"used ([\d,]+) gas for 128 signatures", matrix.BATCH_TOTAL),
             (r"The ([\d,]+) B wire proof", matrix.WIRE_PROOF_BYTES),
-            (r"with ([\d,]+) gas calculated transaction total", matrix.QUORUM_ACTUAL),
-            (r"transaction total and ([\d,]+) gas", matrix.QUORUM_WORST),
+            (r"yielded ([\d,]+) B of calldata", matrix.QUORUM_CALLDATA_BYTES),
+            (r"Verification cost ([\d,]+) gas", matrix.QUORUM_VERIFY),
+            (r"controller's ([\d,]+) gas execution cost", matrix.QUORUM_EXECUTE),
+            (r"fixture transaction totals ([\d,]+) gas", matrix.QUORUM_ACTUAL),
+            (r"worst case is ([\d,]+) gas", matrix.QUORUM_WORST),
             (r"`SLH-DSA-SHAKE-256s`[^\n]*\| ([\d,]+) \|", data["rows"][5]["shake_256s_gas"]),
             (r"`SLH-DSA-SHAKE-256f`[^\n]*\| ([\d,]+) \|", data["rows"][5]["shake_256f_gas"]),
         ):
