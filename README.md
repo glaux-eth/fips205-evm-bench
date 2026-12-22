@@ -1,5 +1,7 @@
 # FIPS 205 EVM benchmark kit
 
+Reproducible Foundry and Python benchmark and conformance suite for NIST FIPS 205 `SLH-DSA` signature verification on the EVM.
+
 The Pure Solidity verifier `GlauxSlhVerifier` uses **826,860 gas** to verify the FIPS 205 `SLH-DSA-SHA2-128s` fixture `openssl-message-32` on both Prague and Osaka. Its median is **831,665 gas** across 32 accepted vector entries per fork. These local EVM measurements cover the verifier frame and exclude transaction and calldata charges. [Gas report](reports/gas.csv) · [Reproduction summary](reports/reproduction.md)
 
 **Rejecting a crafted invalid signature cost 1,148,620 gas (+351,000 gas)** in the highest-cost matched pair on both forks. The valid signature cost **797,620 gas** with the same public key, message and context. This measured rejection cost informs denial-of-service analysis and precompile pricing. [Paired verification results](reports/reproduction.md#paired-worst-case-verification)
@@ -89,7 +91,7 @@ The table uses a 32-byte public key, a 7,856-byte signature, and an empty contex
 
 The Arc fixture simulation used **231,102 gas** for `openssl-message-32` on each fork, including fixture lookup and a loop that approximates the tariff. Native client benchmarking is a separate procedure. [Transaction estimates and measurement scope](reports/reproduction.md#standalone-transaction-estimates) · [Live client benchmarking guide](docs/live-client-benchmarking.md)
 
-`GlauxPure` calls the vendored `GlauxSlhVerifier` from `slh-dsa-verifier` `v0.1.0`. Its pinned 2,058-byte runtime has no storage and calls only the SHA-256 precompile. The Prague and Osaka runs check the source SHA-256 and runtime Keccak-256 against the parity lock. [Vendored verifier](src/vendor/GlauxSlhVerifier.sol) · [Standalone release](https://github.com/glaux-eth/slh-dsa-verifier/releases/tag/v0.1.0) · [Parity lock](parity.lock.json)
+`GlauxPure` calls the vendored `GlauxSlhVerifier` pinned to `slh-dsa-verifier` `v0.1.0` (the 2,058-byte runtime is identical in `v0.2.0`). It has no storage and calls only the SHA-256 precompile. The Prague and Osaka runs check the source SHA-256 and runtime Keccak-256 against the parity lock. [Vendored verifier](src/vendor/GlauxSlhVerifier.sol) · [Pinned release](https://github.com/glaux-eth/slh-dsa-verifier/releases/tag/v0.1.0) · [Latest standalone release](https://github.com/glaux-eth/slh-dsa-verifier/releases/latest) · [Parity lock](parity.lock.json)
 
 ## Circle Arc adapter and module
 
