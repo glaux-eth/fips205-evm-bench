@@ -66,7 +66,7 @@ def report():
             {"path": "SLH-DSA Capability Fragments", "basis": "measured (external repo)",
              "source": FRAGMENT_SOURCE,
              "fragment_of_warm_gas": 5775, "execute_fragment_gas": 946291},
-            {"path": "pq-stark-prover v0.3.1 recursive batch", "basis": "measured",
+            {"path": "pq-stark-prover v0.3.0 recursive batch (frozen v0.3.1 core)", "basis": "measured",
              "batch_size": BATCH_SIZE, "transaction_gas": BATCH_TOTAL,
              "gas_per_signature_rounded_up": (BATCH_TOTAL + BATCH_SIZE - 1) // BATCH_SIZE},
             {"path": "Zero-DKG STARK Quorum", "basis": "computed",
@@ -114,7 +114,7 @@ The Solidity measurements cover Prague and Osaka. Hegotá is a prospective conte
 | --- | --- | --- | --- |
 | Standalone `SLH-DSA-SHA2-128s` Solidity | measured | {rows[0]["median_execution_gas"]:,} median verifier-frame gas over {rows[0]["accepted_signatures"]} accepted signatures on Prague and Osaka; excludes transaction calldata | `GlauxSlhVerifier`: {rows[0]["runtime_bytes"]:,} B runtime, {SIGNATURE_BYTES:,} B signature |
 | SLH-DSA Capability Fragments | measured (external repo) | {rows[1]["fragment_of_warm_gas"]:,} warm `fragmentOf`; {rows[1]["execute_fragment_gas"]:,} `executeFragment` | Separate operations; not a single per-signature total |
-| `pq-stark-prover v0.3.1` recursive batch | measured | {BATCH_TOTAL:,} Mainnet transaction gas; {rows[2]["gas_per_signature_rounded_up"]:,} gas/signature rounded up | {BATCH_SIZE} signatures; off-chain proving excluded |
+| `pq-stark-prover v0.3.0` recursive batch (bytecode unchanged in frozen `v0.3.1` core) | measured | {BATCH_TOTAL:,} Mainnet transaction gas; {rows[2]["gas_per_signature_rounded_up"]:,} gas/signature rounded up | {BATCH_SIZE} signatures; off-chain proving excluded |
 | Zero-DKG STARK Quorum (`{q["version"]}` blinded) | computed | {q["transaction_gas_actual_calldata"]:,} fixture transaction gas after refund, {q["transaction_gas_worst_case"]:,} worst-case transaction gas | Capacity {q["fixture_capacity"]} fixture with {q["fixture_approvals"]} approvals. Threshold comparisons modeled below |
 | `leanSPHINCS-160` on EIP-8563 | tariff/floor | {rows[4]["hash_gas_floor"]:,} hash gas = {rows[4]["permutations"]:,} permutations × {rows[4]["gas_per_permutation"]} gas | {rows[4]["signature_bytes"]:,} B signature; `lean-eip8141`: {lean["permutations"]:,} permutations, {lean["hash_gas_floor"]:,} gas, {lean["signature_bytes"]:,} B; excludes sponge framing and other verification costs |
 | EIP-8562 proof-frame verifiers | tariff/floor | {rows[5]["shake_256s_gas"]:,} / {rows[5]["shake_256f_gas"]:,} proposed gas tariffs | SHAKE-256s / SHAKE-256f, category 5; claim-only proof frames |
