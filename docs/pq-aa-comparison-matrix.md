@@ -6,7 +6,7 @@ The Solidity measurements cover Prague and Osaka. Hegotá is a prospective conte
 | --- | --- | --- | --- |
 | Standalone `SLH-DSA-SHA2-128s` Solidity | measured | 831,665 median verifier-frame gas over 32 accepted signatures on Prague and Osaka; excludes transaction calldata | `GlauxSlhVerifier`: 2,058 B runtime, 7,856 B signature |
 | SLH-DSA Capability Fragments | measured (external repo) | 5,775 warm `fragmentOf`; 946,291 `executeFragment` | Separate operations; not a single per-signature total |
-| `pq-stark-prover v0.3.1` recursive batch | measured | 4,899,342 Mainnet transaction gas; 38,277 gas/signature rounded up | 128 signatures; off-chain proving excluded |
+| `pq-stark-prover v0.3.0` recursive batch (bytecode unchanged in frozen `v0.3.1` core) | measured | 4,899,342 Mainnet transaction gas; 38,277 gas/signature rounded up | 128 signatures; off-chain proving excluded |
 | Zero-DKG STARK Quorum (`v0.6.0` blinded) | computed | 4,900,324 fixture transaction gas after refund, 4,915,856 worst-case transaction gas | Capacity 16 fixture with 2 approvals. Threshold comparisons modeled below |
 | `leanSPHINCS-160` on EIP-8563 | tariff/floor | 55,200 hash gas = 920 permutations × 60 gas | 6,772 B signature; `lean-eip8141`: 829 permutations, 49,740 gas, 5,646 B; excludes sponge framing and other verification costs |
 | EIP-8562 proof-frame verifiers | tariff/floor | 215,700 / 447,500 proposed gas tariffs | SHAKE-256s / SHAKE-256f, category 5; claim-only proof frames |
