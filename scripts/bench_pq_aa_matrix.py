@@ -17,7 +17,7 @@ ZERO_BYTE_GAS = 4
 EIP_7825_CAP = 16_777_216
 BATCH_TOTAL = 4_899_342
 BATCH_SIZE = 128
-QUORUM_VERSION = "v0.5.1"
+QUORUM_VERSION = "v0.6.0"
 QUORUM_VERIFY = 3_110_749
 QUORUM_EXECUTE = 3_224_648
 WIRE_PROOF_BYTES = 103_993
@@ -123,7 +123,7 @@ On `openssl-message-32`, the [optional EVMHASH replay](evmhash-compact.md) measu
 
 ## Quorum comparison
 
-The [`pq-stark-prover {q["version"]}`]({q["source"]}) blinded fixture uses {q["fixture_approvals"]} approvals at capacity {q["fixture_capacity"]}. The {q["wire_proof_bytes"]:,} B wire proof produces {q["calldata_bytes"]:,} B of calldata and an estimated {q["signed_tx_bytes"]:,} B signed transaction. `QuorumRecursiveVerifier.verifyQuorumProof` costs {q["verify_gas"]:,} gas. `ZeroDkgQuorumController.execute` costs {q["execute_gas"]:,} gas including verification and the target call.
+The [`pq-stark-prover {q["version"]}`]({q["source"]}) blinded cubic `Fp3` fixture (unchanged from `v0.5.1`) uses {q["fixture_approvals"]} approvals at capacity {q["fixture_capacity"]}. The {q["wire_proof_bytes"]:,} B wire proof produces {q["calldata_bytes"]:,} B of calldata and an estimated {q["signed_tx_bytes"]:,} B signed transaction. `QuorumRecursiveVerifier.verifyQuorumProof` costs {q["verify_gas"]:,} gas. `ZeroDkgQuorumController.execute` costs {q["execute_gas"]:,} gas including verification and the target call.
 
 The fixture transaction costs {q["transaction_gas_actual_calldata"]:,} gas with {q["fixture_zero_bytes"]:,} zero calldata bytes and a {q["fixture_refund_gas"]:,} gas refund. Pricing all calldata bytes as nonzero with no refund gives {q["transaction_gas_worst_case"]:,} gas, **{q["worst_case_cap_percent"]:.1f}%** of the [EIP-7825 cap](https://eips.ethereum.org/EIPS/eip-7825) of {q["eip_7825_cap"]:,} gas.
 

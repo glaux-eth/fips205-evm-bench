@@ -125,6 +125,7 @@ The [MIT-licensed response files](corpus/mldsa-gas-bench/MANIFEST.json) come fro
 
 - [glaux](https://github.com/glaux-eth/glaux) for post-quantum Ethereum accounts.
 - [slh-dsa-verifier](https://github.com/glaux-eth/slh-dsa-verifier) for the standalone Solidity verifier.
+- [leansphincs-verifier](https://github.com/glaux-eth/leansphincs-verifier) (`v0.1.0`) for the standalone `leanSPHINCS-160` Solidity and Yul verifier (not FIPS 205).
 - [pq-stark-prover](https://github.com/glaux-eth/pq-stark-prover) for recursive batch verification.
 - [glaux-eth/.github](https://github.com/glaux-eth/.github) for the organization overview.
 
