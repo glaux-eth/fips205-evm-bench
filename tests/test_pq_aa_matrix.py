@@ -18,8 +18,8 @@ class MatrixTests(unittest.TestCase):
     def test_blinded_quorum_fixture(self):
         data = matrix.report()
         q = data["rows"][3]
-        self.assertEqual(q["version"], "v0.6.0")
-        self.assertEqual(q["source"], "https://github.com/glaux-eth/pq-stark-prover/releases/tag/v0.6.0")
+        self.assertEqual(q["version"], "v0.8.0")
+        self.assertEqual(q["source"], "https://github.com/glaux-eth/pq-stark-prover/releases/tag/v0.8.0")
         self.assertEqual((q["fixture_capacity"], q["fixture_approvals"]), (16, 2))
         self.assertEqual((q["wire_proof_bytes"], q["calldata_bytes"], q["signed_tx_bytes"]),
                          (103_993, 104_388, 104_504))
