@@ -41,7 +41,7 @@ Five raw 256s signatures alone occupy 5 × 29,792 B = 148,960 B, exceeding [Geth
 [`pq-stark-prover`](https://github.com/glaux-eth/pq-stark-prover) combines SHA2-128s signatures off-chain. A contract verifies one proof on today's EVM without a hard fork.
 
 - **Batch.** An [Ethereum Mainnet transaction](https://etherscan.io/tx/0x7cd002451fa8a1f11860d078981096d83e86a76acc7f07d5939ed9c300690a32) used 4,899,342 gas for 128 signatures, or 38,277 gas per signature rounded up. The demo ran with `pq-stark-prover v0.3.0` (verifier bytecode preserved unchanged in the frozen `v0.3.1` core).
-- **Threshold quorum ([`v0.8.0` blinded](https://github.com/glaux-eth/pq-stark-prover/releases/tag/v0.8.0)).** The prototype supports up to 128 signers. The measured cubic `Fp3` fixture (unchanged from `v0.5.1`) used two approvals at capacity 16. The 103,993 B wire proof yielded 104,388 B of calldata and an estimated 104,504 B signed transaction, within 128 KiB.
+- **Threshold quorum ([`v0.9.0` blinded](https://github.com/glaux-eth/pq-stark-prover/releases/tag/v0.9.0)).** The prototype supports up to 128 signers. The measured cubic `Fp3` fixture (unchanged from `v0.5.1`) used two approvals at capacity 16. The 103,993 B wire proof yielded 104,388 B of calldata and an estimated 104,504 B signed transaction, within 128 KiB.
 
 Verification cost 3,110,749 gas, unchanged from `v0.5.1` (down 574,420 gas, 15.59%, from `v0.5.0`). The controller's 3,224,648 gas execution cost includes verification and the target call. The fixture transaction totals 4,900,324 gas with 1,061 zero calldata bytes and a 2,800 gas refund. With all calldata bytes nonzero and no refund, the worst case is 4,915,856 gas, or 29.3% of [EIP-7825's 16,777,216 gas cap](https://eips.ethereum.org/EIPS/eip-7825).
 
