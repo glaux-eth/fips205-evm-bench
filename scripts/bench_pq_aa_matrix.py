@@ -17,7 +17,9 @@ ZERO_BYTE_GAS = 4
 EIP_7825_CAP = 16_777_216
 BATCH_TOTAL = 4_899_342
 BATCH_SIZE = 128
-QUORUM_VERSION = "v0.9.0"
+QUORUM_VERSION = "v1.2.0"
+# Release the quorum figures below were measured at; change only after re-measuring.
+QUORUM_MEASURED_VERSION = "v0.9.0"
 QUORUM_VERIFY = 3_110_749
 QUORUM_EXECUTE = 3_224_648
 WIRE_PROOF_BYTES = 103_993
@@ -72,6 +74,8 @@ def report():
             {"path": "Zero-DKG STARK Quorum", "basis": "computed",
              "version": QUORUM_VERSION,
              "source": f"https://github.com/glaux-eth/pq-stark-prover/releases/tag/{QUORUM_VERSION}",
+             "measured_version": QUORUM_MEASURED_VERSION,
+             "measured_source": f"https://github.com/glaux-eth/pq-stark-prover/releases/tag/{QUORUM_MEASURED_VERSION}",
              "fixture_capacity": 16, "fixture_approvals": 2,
              "verify_gas": QUORUM_VERIFY, "execute_gas": QUORUM_EXECUTE,
              "calldata_bytes": QUORUM_CALLDATA_BYTES, "signed_tx_bytes": 104_504,
@@ -115,7 +119,7 @@ The Solidity measurements cover Prague and Osaka. Hegotá is a prospective conte
 | Standalone `SLH-DSA-SHA2-128s` Solidity | measured | {rows[0]["median_execution_gas"]:,} median verifier-frame gas over {rows[0]["accepted_signatures"]} accepted signatures on Prague and Osaka; excludes transaction calldata | `GlauxSlhVerifier`: {rows[0]["runtime_bytes"]:,} B runtime, {SIGNATURE_BYTES:,} B signature |
 | SLH-DSA Capability Fragments | measured (external repo) | {rows[1]["fragment_of_warm_gas"]:,} warm `fragmentOf`; {rows[1]["execute_fragment_gas"]:,} `executeFragment` | Separate operations; not a single per-signature total |
 | `pq-stark-prover v0.3.0` recursive batch (bytecode unchanged in frozen `v0.3.1` core) | measured | {BATCH_TOTAL:,} Mainnet transaction gas; {rows[2]["gas_per_signature_rounded_up"]:,} gas/signature rounded up | {BATCH_SIZE} signatures; off-chain proving excluded |
-| Zero-DKG STARK Quorum (`{q["version"]}` blinded) | computed | {q["transaction_gas_actual_calldata"]:,} fixture transaction gas after refund, {q["transaction_gas_worst_case"]:,} worst-case transaction gas | Capacity {q["fixture_capacity"]} fixture with {q["fixture_approvals"]} approvals. Threshold comparisons modeled below |
+| Zero-DKG STARK Quorum (`{q["measured_version"]}` blinded baseline) | computed | {q["transaction_gas_actual_calldata"]:,} fixture transaction gas after refund, {q["transaction_gas_worst_case"]:,} worst-case transaction gas | Capacity {q["fixture_capacity"]} fixture with {q["fixture_approvals"]} approvals. Threshold comparisons modeled below |
 | `leanSPHINCS-160` on EIP-8563 | tariff/floor | {rows[4]["hash_gas_floor"]:,} hash gas = {rows[4]["permutations"]:,} permutations × {rows[4]["gas_per_permutation"]} gas | {rows[4]["signature_bytes"]:,} B signature; `lean-eip8141`: {lean["permutations"]:,} permutations, {lean["hash_gas_floor"]:,} gas, {lean["signature_bytes"]:,} B; excludes sponge framing and other verification costs |
 | EIP-8562 proof-frame verifiers | tariff/floor | {rows[5]["shake_256s_gas"]:,} / {rows[5]["shake_256f_gas"]:,} proposed gas tariffs | SHAKE-256s / SHAKE-256f, category 5; claim-only proof frames |
 
@@ -123,7 +127,7 @@ On `openssl-message-32`, the [optional EVMHASH replay](evmhash-compact.md) measu
 
 ## Quorum comparison
 
-The [`pq-stark-prover {q["version"]}`]({q["source"]}) blinded cubic `Fp3` fixture (unchanged from `v0.5.1`) uses {q["fixture_approvals"]} approvals at capacity {q["fixture_capacity"]}. The {q["wire_proof_bytes"]:,} B wire proof produces {q["calldata_bytes"]:,} B of calldata and an estimated {q["signed_tx_bytes"]:,} B signed transaction. `QuorumRecursiveVerifier.verifyQuorumProof` costs {q["verify_gas"]:,} gas. `ZeroDkgQuorumController.execute` costs {q["execute_gas"]:,} gas including verification and the target call.
+The [`pq-stark-prover {q["measured_version"]}`]({q["measured_source"]}) blinded cubic `Fp3` fixture (unchanged from `v0.5.1`) uses {q["fixture_approvals"]} approvals at capacity {q["fixture_capacity"]}. Its figures were not re-run for the companion [`{q["version"]}` release]({q["source"]}). The {q["wire_proof_bytes"]:,} B wire proof produces {q["calldata_bytes"]:,} B of calldata and an estimated {q["signed_tx_bytes"]:,} B signed transaction. `QuorumRecursiveVerifier.verifyQuorumProof` costs {q["verify_gas"]:,} gas. `ZeroDkgQuorumController.execute` costs {q["execute_gas"]:,} gas including verification and the target call.
 
 The fixture transaction costs {q["transaction_gas_actual_calldata"]:,} gas with {q["fixture_zero_bytes"]:,} zero calldata bytes and a {q["fixture_refund_gas"]:,} gas refund. Pricing all calldata bytes as nonzero with no refund gives {q["transaction_gas_worst_case"]:,} gas, **{q["worst_case_cap_percent"]:.1f}%** of the [EIP-7825 cap](https://eips.ethereum.org/EIPS/eip-7825) of {q["eip_7825_cap"]:,} gas.
 
