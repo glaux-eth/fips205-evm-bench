@@ -9,7 +9,8 @@ from fractions import Fraction
 from pathlib import Path
 
 NOTE = Path(__file__).resolve().parents[1] / "docs/pq-aa-comparison-matrix.md"
-EXECUTION = 856_821
+EXECUTION = 856_821  # ACVP reference sample used by the quorum cost model.
+KIT_MEDIAN_EXECUTION = 831_665
 SIGNATURE_BYTES = 7_856
 TX_BASE = 21_000
 CALLDATA_GAS_PER_BYTE = 16
@@ -38,8 +39,8 @@ CPU_BENCH_SOURCE = "https://github.com/andreolf/mldsa-gas-bench"
 CPU_DISCUSSION_SOURCE = "https://github.com/ethereum/EIPs/pull/12945"
 
 
-def direct_gas(threshold):
-    return TX_BASE + threshold * (EXECUTION + CALLDATA_GAS_PER_BYTE * SIGNATURE_BYTES)
+def direct_gas(threshold, execution_gas=EXECUTION):
+    return TX_BASE + threshold * (execution_gas + CALLDATA_GAS_PER_BYTE * SIGNATURE_BYTES)
 
 
 def first_strict_win(cost, base, per_signer):
@@ -51,6 +52,7 @@ def first_strict_win(cost, base, per_signer):
 
 def report():
     ratio = Fraction(direct_gas(QUORUM_THRESHOLD), QUORUM_WORST)
+    median_direct_9 = direct_gas(QUORUM_THRESHOLD, KIT_MEDIAN_EXECUTION)
     return {
         "forks": ["Prague", "Osaka", "Hegotá"],
         "cpu_benchmark": {
@@ -64,7 +66,7 @@ def report():
         "rows": [
             {"path": "Standalone SLH-DSA-SHA2-128s Solidity", "basis": "measured",
              "runtime_bytes": 2058, "signature_bytes": SIGNATURE_BYTES,
-             "median_execution_gas": 831665, "accepted_signatures": 32},
+             "median_execution_gas": KIT_MEDIAN_EXECUTION, "accepted_signatures": 32},
             {"path": "SLH-DSA Capability Fragments", "basis": "measured (external repo)",
              "source": FRAGMENT_SOURCE,
              "fragment_of_warm_gas": 5775, "execute_fragment_gas": 946291},
@@ -91,7 +93,16 @@ def report():
              "calldata_break_even_strict": first_strict_win(QUORUM_CALLDATA_BYTES, 0, SIGNATURE_BYTES),
              "wire_proof_bytes": WIRE_PROOF_BYTES, "direct_9_gas": direct_gas(QUORUM_THRESHOLD),
              "threshold": QUORUM_THRESHOLD, "signers": QUORUM_SIGNERS,
-             "ratio_9_of_12_exact": str(ratio)},
+             "ratio_9_of_12_exact": str(ratio),
+             "using_kit_median": {
+                 "direct_execution_gas_per_signature": KIT_MEDIAN_EXECUTION,
+                 "direct_5_gas": direct_gas(5, KIT_MEDIAN_EXECUTION),
+                 "direct_9_gas": median_direct_9,
+                 "gas_break_even_strict": first_strict_win(
+                     QUORUM_WORST, TX_BASE, direct_gas(1, KIT_MEDIAN_EXECUTION) - TX_BASE
+                 ),
+                 "ratio_9_of_12_exact": str(Fraction(median_direct_9, QUORUM_WORST)),
+             }},
             {"path": "leanSPHINCS-160 on EIP-8563", "basis": "tariff/floor",
              "signature_bytes": 6772, "permutations": LEAN_160_PERMUTATIONS, "gas_per_permutation": HASH_GAS_PER_PERMUTATION,
              "hash_gas_floor": LEAN_160_PERMUTATIONS * HASH_GAS_PER_PERMUTATION,
@@ -108,6 +119,8 @@ def markdown(data):
     q = rows[3]
     ratio = Fraction(q["ratio_9_of_12_exact"])
     gas_win = q["gas_break_even_strict"]
+    median = q["using_kit_median"]
+    median_ratio = Fraction(median["ratio_9_of_12_exact"])
     cpu = data["cpu_benchmark"]
     lean = rows[4]["lean_eip8141"]
     return f'''# Post-quantum EVM authentication comparison
@@ -131,11 +144,14 @@ The [`pq-stark-prover {q["measured_version"]}`]({q["measured_source"]}) blinded 
 
 The fixture transaction costs {q["transaction_gas_actual_calldata"]:,} gas with {q["fixture_zero_bytes"]:,} zero calldata bytes and a {q["fixture_refund_gas"]:,} gas refund. Pricing all calldata bytes as nonzero with no refund gives {q["transaction_gas_worst_case"]:,} gas, **{q["worst_case_cap_percent"]:.1f}%** of the [EIP-7825 cap](https://eips.ethereum.org/EIPS/eip-7825) of {q["eip_7825_cap"]:,} gas.
 
-The [quorum cost model](https://ethresear.ch/t/zero-dkg-hash-only-post-quantum-threshold-quorums-on-todays-evm-4-69m-gas-t-5-break-even/26464) holds the worst-case fixture cost fixed as the threshold changes. Direct `SLH-DSA-SHA2-128s` verification costs `{TX_BASE:,} + t × ({EXECUTION:,} + {CALLDATA_GAS_PER_BYTE} × {SIGNATURE_BYTES:,})` gas, assuming all signature bytes are nonzero and excluding other transaction overhead. The EIP-7623 calldata floor stays below both modeled totals for these payloads.
+The [quorum cost model](https://ethresear.ch/t/zero-dkg-hash-only-post-quantum-threshold-quorums-on-todays-evm-4-69m-gas-t-5-break-even/26464) holds the worst-case fixture cost fixed as the threshold changes. It uses an ACVP reference sample of {EXECUTION:,} execution gas per direct `SLH-DSA-SHA2-128s` signature. Direct verification costs `{TX_BASE:,} + t × ({EXECUTION:,} + {CALLDATA_GAS_PER_BYTE} × {SIGNATURE_BYTES:,})` gas, assuming all signature bytes are nonzero and excluding other transaction overhead. The EIP-7623 calldata floor stays below both modeled totals for these payloads.
 
-- **Gas** favors the quorum starting at **`t* = {gas_win}` signers**. Direct verification costs {direct_gas(gas_win - 1):,} gas at {gas_win - 1} signers and {direct_gas(gas_win):,} gas at {gas_win}.
+- **Gas at the ACVP sample** favors the quorum starting at **`t* = {gas_win}` signers**. Direct verification costs {direct_gas(gas_win - 1):,} gas at {gas_win - 1} signers and {direct_gas(gas_win):,} gas at {gas_win}, against {q["transaction_gas_worst_case"]:,} gas for the quorum.
 - **Calldata** favors the quorum starting at **`t* = {q["calldata_break_even_strict"]}` signers**, comparing {q["calldata_bytes"]:,} B of `execute` calldata with `t × {SIGNATURE_BYTES:,} B` of signatures.
-- For a **{q["threshold"]}-of-{q["signers"]} council**, direct verification costs {q["direct_9_gas"]:,} gas, **{float(ratio):.4f}×** the worst-case quorum total (exact ratio `{ratio}`). This extrapolates from the {q["fixture_approvals"]}-approval fixture.
+- For a **{q["threshold"]}-of-{q["signers"]} council**, direct verification at the ACVP sample costs {q["direct_9_gas"]:,} gas, **{float(ratio):.4f}×** the worst-case quorum total (exact ratio `{ratio}`).
+- **Gas at this kit's {median["direct_execution_gas_per_signature"]:,} median** favors the quorum starting at **`t* = {median["gas_break_even_strict"]}` signers**. Five direct signers cost {median["direct_5_gas"]:,} gas, below the {q["transaction_gas_worst_case"]:,} gas quorum total. At {q["threshold"]}-of-{q["signers"]}, direct verification costs {median["direct_9_gas"]:,} gas, about **{float(median_ratio):.3f}×** the quorum total.
+
+Both gas estimates extrapolate from the same {q["fixture_approvals"]}-approval fixture.
 
 ## Availability and measurements
 
@@ -155,7 +171,7 @@ python3 scripts/bench_pq_aa_matrix.py --write
 python3 -m unittest tests.test_pq_aa_matrix
 ```
 
-`--check` compares the entire note byte for byte; `--write` regenerates it. JSON preserves the inputs and the exact quorum ratio.
+`--check` compares the entire note byte for byte. `--write` regenerates it. JSON preserves the inputs and exact quorum ratios for both gas estimates.
 '''
 
 

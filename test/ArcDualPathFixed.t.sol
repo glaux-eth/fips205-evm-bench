@@ -30,8 +30,23 @@ contract ModuleAccountFixture {
 }
 
 contract ModuleFactoryFixture {
-    function deploy(ISlhVerifier verifier, bytes32[] memory signers) external returns (ArcSlhPqModule) {
-        return new ArcSlhPqModule(verifier, address(0xA150), signers);
+    function deploy(ISlhVerifier verifier, address usdc, bytes32[] memory signers) external returns (ArcSlhPqModule) {
+        return new ArcSlhPqModule(verifier, usdc, signers);
+    }
+}
+
+contract MockUsdc {
+    mapping(address => uint256) public balanceOf;
+
+    function mint(address to, uint256 amount) external {
+        balanceOf[to] += amount;
+    }
+
+    function transfer(address to, uint256 amount) external returns (bool) {
+        if (balanceOf[msg.sender] < amount) return false;
+        balanceOf[msg.sender] -= amount;
+        balanceOf[to] += amount;
+        return true;
     }
 }
 
@@ -204,6 +219,27 @@ contract ArcDualPathFixedTest is ArcDualPathTestBase {
     }
 }
 
+contract ArcFallbackPinTest is ArcDualPathTestBase {
+    function testRejectsDelegatedFallbackAtConstruction() external {
+        address delegated = address(0x7702);
+        vm.etch(delegated, abi.encodePacked(hex"ef0100", address(solidityVerifier)));
+        Vector memory v = probe;
+        vm.expectRevert(ArcDualPathSlhVerifier.BadProbeShape.selector);
+        new ArcDualPathSlhVerifier(ISlhVerifier(delegated), NATIVE_GAS_LIMIT, v.pk, v.message, v.sig);
+    }
+
+    function testRejectsChangedFallbackCode() external {
+        address target = address(solidityVerifier);
+        assertEq(dual.VERIFIER_CODEHASH(), target.codehash);
+        // Appending a byte changes the code hash while preserving the verifier's verdict.
+        vm.etch(target, bytes.concat(target.code, hex"00"));
+        Vector memory v = probe;
+        assertTrue(solidityVerifier.verifyPure(v.pk, v.ctx, v.message, v.sig));
+        vm.expectCall(target, bytes(""), 0);
+        assertFalse(dual.verifyPure(v.pk, v.ctx, v.message, v.sig));
+    }
+}
+
 contract ArcDualPathGuardsTest is ArcDualPathTestBase {
     function testAlwaysTrueFailsHealthCheckAndFallsBack() external {
         vm.etch(ARC_SLH_PRECOMPILE, hex"60015f5260205ff3");
@@ -293,37 +329,11 @@ contract ArcDualPathCanonicalReplyTest is ArcDualPathTestBase {
     }
 }
 
-contract ArcSlhPqModuleTest is ArcDualPathTestBase {
+abstract contract ArcSlhPqModuleTestBase is ArcDualPathTestBase {
+    address constant USDC = address(0xA150);
     uint256 constant VALID_UNTIL = 2_000_000_000;
     uint256 constant AMOUNT = 25;
     bytes32 constant SIGNED_HASH = keccak256("Arc module ERC-1271 fixture");
-
-    function testModuleTransferAnd1271Fallback() external {
-        exerciseModule(false);
-    }
-
-    function testModuleTransferAnd1271Native() external {
-        exerciseModule(true);
-    }
-
-    function testModuleGuards() external {
-        (ArcSlhPqModule account, ArcSlhPqModule.Proof memory proof) = configureModule("transfer");
-        vm.expectRevert(ArcSlhPqModule.OnlyDelegatecall.selector);
-        ArcSlhPqModule(MODULE).arcPqTransfer(address(0), RECIPIENT, AMOUNT, 0, VALID_UNTIL, proof);
-        vm.expectRevert(ArcSlhPqModule.BadNonce.selector);
-        account.arcPqTransfer(address(0), RECIPIENT, AMOUNT, 1, VALID_UNTIL, proof);
-        vm.expectRevert(ArcSlhPqModule.Expired.selector);
-        account.arcPqTransfer(address(0), RECIPIENT, AMOUNT, 0, block.timestamp - 1, proof);
-        proof.indexB = 0;
-        vm.expectRevert(ArcSlhPqModule.DuplicateSigner.selector);
-        account.arcPqTransfer(address(0), RECIPIENT, AMOUNT, 0, VALID_UNTIL, proof);
-        proof.indexB = 1;
-        proof.signers[0] = bytes32(uint256(1));
-        vm.expectRevert(ArcSlhPqModule.BadSignerSet.selector);
-        account.arcPqTransfer(address(0), RECIPIENT, AMOUNT, 0, VALID_UNTIL, proof);
-        assertEq(account.arcPqNonce(), 0);
-        assertEq(account.isValidSignature(SIGNED_HASH, ""), bytes4(0xffffffff));
-    }
 
     function moduleProof(string memory action) internal returns (ArcSlhPqModule.Proof memory proof, bytes32 digest) {
         Vector memory a = fixture("pure-empty", string.concat("module-", action, "-0"));
@@ -344,18 +354,18 @@ contract ArcSlhPqModuleTest is ArcDualPathTestBase {
         digest = bytes32(a.message);
     }
 
-    function configureModule(string memory action)
+    function configureModule(address usdc)
         internal
         returns (ArcSlhPqModule account, ArcSlhPqModule.Proof memory proof)
     {
         vm.chainId(31337);
         vm.warp(1_900_000_000);
         bytes32 digest;
-        (proof, digest) = moduleProof(action);
+        (proof, digest) = moduleProof("transfer");
         address factoryCode = deployCode("ArcDualPathFixed.t.sol:ModuleFactoryFixture");
         vm.etch(FACTORY, factoryCode.code);
         vm.setNonce(FACTORY, 1);
-        ArcSlhPqModule module = ModuleFactoryFixture(FACTORY).deploy(ISlhVerifier(address(dual)), proof.signers);
+        ArcSlhPqModule module = ModuleFactoryFixture(FACTORY).deploy(ISlhVerifier(address(dual)), usdc, proof.signers);
         assertEq(address(module), MODULE);
         assertEq(module.SELF(), MODULE);
         vm.etch(ACCOUNT, type(ModuleAccountFixture).runtimeCode);
@@ -363,10 +373,39 @@ contract ArcSlhPqModuleTest is ArcDualPathTestBase {
         account = ArcSlhPqModule(ACCOUNT);
         assertEq(account.arcPqTransferDigest(address(0), RECIPIENT, AMOUNT, 0, VALID_UNTIL), digest);
     }
+}
+
+contract ArcSlhPqModuleTest is ArcSlhPqModuleTestBase {
+    function testModuleTransferAnd1271Fallback() external {
+        exerciseModule(false);
+    }
+
+    function testModuleTransferAnd1271Native() external {
+        exerciseModule(true);
+    }
+
+    function testModuleGuards() external {
+        (ArcSlhPqModule account, ArcSlhPqModule.Proof memory proof) = configureModule(USDC);
+        vm.expectRevert(ArcSlhPqModule.OnlyDelegatecall.selector);
+        ArcSlhPqModule(MODULE).arcPqTransfer(address(0), RECIPIENT, AMOUNT, 0, VALID_UNTIL, proof);
+        vm.expectRevert(ArcSlhPqModule.BadNonce.selector);
+        account.arcPqTransfer(address(0), RECIPIENT, AMOUNT, 1, VALID_UNTIL, proof);
+        vm.expectRevert(ArcSlhPqModule.Expired.selector);
+        account.arcPqTransfer(address(0), RECIPIENT, AMOUNT, 0, block.timestamp - 1, proof);
+        proof.indexB = 0;
+        vm.expectRevert(ArcSlhPqModule.DuplicateSigner.selector);
+        account.arcPqTransfer(address(0), RECIPIENT, AMOUNT, 0, VALID_UNTIL, proof);
+        proof.indexB = 1;
+        proof.signers[0] = bytes32(uint256(1));
+        vm.expectRevert(ArcSlhPqModule.BadSignerSet.selector);
+        account.arcPqTransfer(address(0), RECIPIENT, AMOUNT, 0, VALID_UNTIL, proof);
+        assertEq(account.arcPqNonce(), 0);
+        assertEq(account.isValidSignature(SIGNED_HASH, ""), bytes4(0xffffffff));
+    }
 
     function exerciseModule(bool nativePath) internal {
         if (nativePath) healthyArc();
-        (ArcSlhPqModule account, ArcSlhPqModule.Proof memory transfer) = configureModule("transfer");
+        (ArcSlhPqModule account, ArcSlhPqModule.Proof memory transfer) = configureModule(USDC);
         (ArcSlhPqModule.Proof memory messageProof, bytes32 digest) = moduleProof("message");
         assertEq(account.arcPqMessageDigest(SIGNED_HASH), digest);
 
@@ -376,5 +415,145 @@ contract ArcSlhPqModuleTest is ArcDualPathTestBase {
         assertEq(ACCOUNT.balance, 1 ether - AMOUNT);
         assertEq(account.arcPqNonce(), 1);
         assertEq(account.isValidSignature(SIGNED_HASH, abi.encode(messageProof)), bytes4(0x1626ba7e));
+    }
+}
+
+contract ArcModuleSignatureTest is ArcSlhPqModuleTestBase {
+    function testRejectsInvalidTransferSignature() external {
+        (ArcSlhPqModule account, ArcSlhPqModule.Proof memory proof) = configureModule(USDC);
+        bytes32 digest = account.arcPqTransferDigest(address(0), RECIPIENT, AMOUNT, 0, VALID_UNTIL);
+        proof.sigA[0] ^= 0x01;
+        vm.expectCall(
+            address(solidityVerifier),
+            abi.encodeCall(
+                ISlhVerifier.verifyPure, (abi.encodePacked(proof.signers[0]), "", abi.encodePacked(digest), proof.sigA)
+            ),
+            1
+        );
+        vm.expectRevert(ArcSlhPqModule.BadSignature.selector);
+        account.arcPqTransfer(address(0), RECIPIENT, AMOUNT, 0, VALID_UNTIL, proof);
+        assertEq(account.arcPqNonce(), 0);
+        assertEq(RECIPIENT.balance, 0);
+    }
+
+    function test1271RejectsInvalidSecondSignature() external {
+        (ArcSlhPqModule account,) = configureModule(USDC);
+        (ArcSlhPqModule.Proof memory proof, bytes32 digest) = moduleProof("message");
+        assertEq(account.arcPqMessageDigest(SIGNED_HASH), digest);
+        proof.sigB[0] ^= 0x01;
+        vm.expectCall(
+            address(solidityVerifier),
+            abi.encodeCall(
+                ISlhVerifier.verifyPure, (abi.encodePacked(proof.signers[1]), "", abi.encodePacked(digest), proof.sigB)
+            ),
+            1
+        );
+        assertEq(account.isValidSignature(SIGNED_HASH, abi.encode(proof)), bytes4(0xffffffff));
+    }
+}
+
+contract ArcModuleVerifierPinTest is ArcSlhPqModuleTestBase {
+    function testRejectsBadConfig() external {
+        (ArcSlhPqModule.Proof memory proof,) = moduleProof("transfer");
+        ModuleFactoryFixture factory = ModuleFactoryFixture(deployCode("ArcDualPathFixed.t.sol:ModuleFactoryFixture"));
+        ISlhVerifier verifier = ISlhVerifier(address(dual));
+        vm.expectRevert(ArcSlhPqModule.BadConfig.selector);
+        factory.deploy(verifier, address(0), proof.signers);
+
+        vm.expectRevert(ArcSlhPqModule.BadConfig.selector);
+        factory.deploy(ISlhVerifier(address(0)), USDC, proof.signers);
+
+        proof.signers[1] = proof.signers[0];
+        vm.expectRevert(ArcSlhPqModule.BadConfig.selector);
+        factory.deploy(verifier, USDC, proof.signers);
+    }
+
+    function testRejectsDelegatedVerifierAtConstruction() external {
+        (ArcSlhPqModule.Proof memory proof,) = moduleProof("transfer");
+        ModuleFactoryFixture factory = ModuleFactoryFixture(deployCode("ArcDualPathFixed.t.sol:ModuleFactoryFixture"));
+        address delegated = address(0x7702);
+        vm.etch(delegated, abi.encodePacked(hex"ef0100", address(dual)));
+        vm.expectRevert(ArcSlhPqModule.BadConfig.selector);
+        factory.deploy(ISlhVerifier(delegated), USDC, proof.signers);
+    }
+
+    function testRejectsChangedVerifierCode() external {
+        (ArcSlhPqModule account, ArcSlhPqModule.Proof memory transfer) = configureModule(USDC);
+        (ArcSlhPqModule.Proof memory messageProof,) = moduleProof("message");
+        bytes memory approval = abi.encode(messageProof);
+        assertEq(account.VERIFIER_CODEHASH(), address(dual).codehash);
+        assertEq(account.isValidSignature(SIGNED_HASH, approval), bytes4(0x1626ba7e));
+
+        vm.etch(address(dual), bytes.concat(address(dual).code, hex"00"));
+        vm.expectCall(address(dual), bytes(""), 0);
+        vm.expectRevert(ArcSlhPqModule.BadSignature.selector);
+        account.arcPqTransfer(address(0), RECIPIENT, AMOUNT, 0, VALID_UNTIL, transfer);
+        assertEq(account.isValidSignature(SIGNED_HASH, approval), bytes4(0xffffffff));
+        assertEq(account.arcPqNonce(), 0);
+    }
+}
+
+contract ArcSlhPqModuleUsdcTest is ArcSlhPqModuleTestBase {
+    function testUsdcTransferAndReplay() external {
+        MockUsdc token = new MockUsdc();
+        (ArcSlhPqModule account, ArcSlhPqModule.Proof memory proof) = configureModule(address(token));
+        mockUsdcApproval(account, token, proof);
+        token.mint(ACCOUNT, 2 * AMOUNT);
+
+        account.arcPqTransfer(address(token), RECIPIENT, AMOUNT, 0, VALID_UNTIL, proof);
+        assertEq(token.balanceOf(RECIPIENT), AMOUNT);
+        assertEq(token.balanceOf(ACCOUNT), AMOUNT);
+        assertEq(ACCOUNT.balance, 1 ether);
+        assertEq(account.arcPqNonce(), 1);
+
+        vm.expectRevert(ArcSlhPqModule.BadNonce.selector);
+        account.arcPqTransfer(address(token), RECIPIENT, AMOUNT, 0, VALID_UNTIL, proof);
+        assertEq(token.balanceOf(RECIPIENT), AMOUNT);
+    }
+
+    function testUsdcTransferFailedRollsBackNonce() external {
+        MockUsdc token = new MockUsdc();
+        (ArcSlhPqModule account, ArcSlhPqModule.Proof memory proof) = configureModule(address(token));
+        mockUsdcApproval(account, token, proof);
+
+        vm.expectRevert(ArcSlhPqModule.TransferFailed.selector);
+        account.arcPqTransfer(address(token), RECIPIENT, AMOUNT, 0, VALID_UNTIL, proof);
+        assertEq(token.balanceOf(RECIPIENT), 0);
+        assertEq(account.arcPqNonce(), 0);
+
+        token.mint(ACCOUNT, AMOUNT);
+        account.arcPqTransfer(address(token), RECIPIENT, AMOUNT, 0, VALID_UNTIL, proof);
+        assertEq(token.balanceOf(RECIPIENT), AMOUNT);
+        assertEq(account.arcPqNonce(), 1);
+    }
+
+    function testUsdcRejectsBadAssetAndRecipient() external {
+        MockUsdc token = new MockUsdc();
+        (ArcSlhPqModule account, ArcSlhPqModule.Proof memory proof) = configureModule(address(token));
+
+        vm.expectRevert(ArcSlhPqModule.BadAsset.selector);
+        account.arcPqTransfer(USDC, RECIPIENT, AMOUNT, 0, VALID_UNTIL, proof);
+        vm.expectRevert(ArcSlhPqModule.BadRecipient.selector);
+        account.arcPqTransfer(address(token), address(0), AMOUNT, 0, VALID_UNTIL, proof);
+        assertEq(account.arcPqNonce(), 0);
+    }
+
+    function mockUsdcApproval(ArcSlhPqModule account, MockUsdc token, ArcSlhPqModule.Proof memory proof) internal {
+        // The signed transfer fixture binds the native asset. Stub only the two ERC-20 digest checks.
+        bytes32 digest = account.arcPqTransferDigest(address(token), RECIPIENT, AMOUNT, 0, VALID_UNTIL);
+        vm.mockCall(
+            address(dual),
+            abi.encodeCall(
+                ISlhVerifier.verifyPure, (abi.encodePacked(proof.signers[0]), "", abi.encodePacked(digest), proof.sigA)
+            ),
+            abi.encode(true)
+        );
+        vm.mockCall(
+            address(dual),
+            abi.encodeCall(
+                ISlhVerifier.verifyPure, (abi.encodePacked(proof.signers[1]), "", abi.encodePacked(digest), proof.sigB)
+            ),
+            abi.encode(true)
+        );
     }
 }

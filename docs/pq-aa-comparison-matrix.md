@@ -19,11 +19,14 @@ The [`pq-stark-prover v0.9.0`](https://github.com/glaux-eth/pq-stark-prover/rele
 
 The fixture transaction costs 4,900,324 gas with 1,061 zero calldata bytes and a 2,800 gas refund. Pricing all calldata bytes as nonzero with no refund gives 4,915,856 gas, **29.3%** of the [EIP-7825 cap](https://eips.ethereum.org/EIPS/eip-7825) of 16,777,216 gas.
 
-The [quorum cost model](https://ethresear.ch/t/zero-dkg-hash-only-post-quantum-threshold-quorums-on-todays-evm-4-69m-gas-t-5-break-even/26464) holds the worst-case fixture cost fixed as the threshold changes. Direct `SLH-DSA-SHA2-128s` verification costs `21,000 + t × (856,821 + 16 × 7,856)` gas, assuming all signature bytes are nonzero and excluding other transaction overhead. The EIP-7623 calldata floor stays below both modeled totals for these payloads.
+The [quorum cost model](https://ethresear.ch/t/zero-dkg-hash-only-post-quantum-threshold-quorums-on-todays-evm-4-69m-gas-t-5-break-even/26464) holds the worst-case fixture cost fixed as the threshold changes. It uses an ACVP reference sample of 856,821 execution gas per direct `SLH-DSA-SHA2-128s` signature. Direct verification costs `21,000 + t × (856,821 + 16 × 7,856)` gas, assuming all signature bytes are nonzero and excluding other transaction overhead. The EIP-7623 calldata floor stays below both modeled totals for these payloads.
 
-- **Gas** favors the quorum starting at **`t* = 5` signers**. Direct verification costs 3,951,068 gas at 4 signers and 4,933,585 gas at 5.
+- **Gas at the ACVP sample** favors the quorum starting at **`t* = 5` signers**. Direct verification costs 3,951,068 gas at 4 signers and 4,933,585 gas at 5, against 4,915,856 gas for the quorum.
 - **Calldata** favors the quorum starting at **`t* = 14` signers**, comparing 104,388 B of `execute` calldata with `t × 7,856 B` of signatures.
-- For a **9-of-12 council**, direct verification costs 8,863,653 gas, **1.8031×** the worst-case quorum total (exact ratio `8863653/4915856`). This extrapolates from the 2-approval fixture.
+- For a **9-of-12 council**, direct verification at the ACVP sample costs 8,863,653 gas, **1.8031×** the worst-case quorum total (exact ratio `8863653/4915856`).
+- **Gas at this kit's 831,665 median** favors the quorum starting at **`t* = 6` signers**. Five direct signers cost 4,807,805 gas, below the 4,915,856 gas quorum total. At 9-of-12, direct verification costs 8,637,249 gas, about **1.757×** the quorum total.
+
+Both gas estimates extrapolate from the same 2-approval fixture.
 
 ## Availability and measurements
 
@@ -43,4 +46,4 @@ python3 scripts/bench_pq_aa_matrix.py --write
 python3 -m unittest tests.test_pq_aa_matrix
 ```
 
-`--check` compares the entire note byte for byte; `--write` regenerates it. JSON preserves the inputs and the exact quorum ratio.
+`--check` compares the entire note byte for byte. `--write` regenerates it. JSON preserves the inputs and exact quorum ratios for both gas estimates.

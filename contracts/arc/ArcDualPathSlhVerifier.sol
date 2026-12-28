@@ -23,6 +23,8 @@ contract ArcDualPathSlhVerifier is ISlhVerifier {
 
     /// @notice The deployed pure-Solidity `GlauxSlhVerifier`.
     ISlhVerifier public immutable FALLBACK_VERIFIER;
+    /// @notice Runtime code hash of the fallback verifier at deployment.
+    bytes32 public immutable VERIFIER_CODEHASH;
     /// @notice Upper bound on gas forwarded per precompile call.
     uint256 public immutable NATIVE_CALL_GAS;
     /// @notice PK.seed and PK.root of the probe vector.
@@ -36,7 +38,7 @@ contract ArcDualPathSlhVerifier is ISlhVerifier {
     /// @notice Byte index, inside the encoded probe call, of the first message byte.
     uint256 public immutable PROBE_FLIP_INDEX;
 
-    /// @param fallbackVerifier The deployed `GlauxSlhVerifier`.
+    /// @param fallbackVerifier The deployed `GlauxSlhVerifier` whose runtime code is pinned.
     /// @param nativeCallGas Gas forwarded to each precompile call.
     /// @param pk Probe public key (32 bytes), from a verified FIPS 205 SLH-DSA-SHA2-128s vector.
     /// @param m Probe message, at least one byte.
@@ -48,9 +50,12 @@ contract ArcDualPathSlhVerifier is ISlhVerifier {
         bytes memory m,
         bytes memory sig
     ) {
+        address verifierAddress = address(fallbackVerifier);
+        bytes memory verifierCode = verifierAddress.code;
+        // EIP-7702 delegation designations begin with 0xef01.
         if (
-            address(fallbackVerifier).code.length == 0 || nativeCallGas == 0 || pk.length != 32 || m.length == 0
-                || sig.length != 7856
+            verifierCode.length == 0 || bytes2(verifierCode) == 0xef01 || nativeCallGas == 0 || pk.length != 32
+                || m.length == 0 || sig.length != 7856
         ) {
             revert BadProbeShape();
         }
@@ -63,6 +68,7 @@ contract ArcDualPathSlhVerifier is ISlhVerifier {
         (address pointer, uint256 flipIndex) = _storeProbe(positive, firstMessageByte);
 
         FALLBACK_VERIFIER = fallbackVerifier;
+        VERIFIER_CODEHASH = verifierAddress.codehash;
         NATIVE_CALL_GAS = nativeCallGas;
         PROBE_PK_SEED = bytes16(bytes32(pk));
         PROBE_PK_ROOT = bytes16(uint128(uint256(bytes32(pk))));
@@ -96,6 +102,7 @@ contract ArcDualPathSlhVerifier is ISlhVerifier {
         view
         returns (bool)
     {
+        if (address(FALLBACK_VERIFIER).codehash != VERIFIER_CODEHASH) return false;
         if (ctx.length == 0 && pk.length == 32 && sig.length == 7856 && (nativeLatched || nativeHealthy())) {
             (bool answered, bool verdict) =
                 _native(abi.encodeCall(IArcSlhPrecompile.verifySlhDsaSha2128s, (pk, m, sig)));
