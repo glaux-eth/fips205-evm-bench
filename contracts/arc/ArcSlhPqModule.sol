@@ -8,7 +8,7 @@ import {ISlhVerifier} from "./ISlhVerifier.sol";
 /// answers ERC-1271 queries. Meant to be installed as the (module, moduleCodeHash) pair of a `GlauxAccount`
 /// that has migrated to PQ mode: the account pins this contract by EXTCODEHASH and reaches it by
 /// DELEGATECALL for every selector it does not handle itself.
-/// @dev The pinned code hash commits to the immutable verifier, USDC address and signer set.
+/// @dev The pinned code hash commits to the verifier address and runtime code hash, USDC address and signer set.
 /// The constructor fixes `SIGNER_SET_HASH` independently of `GlauxAccount`'s `PQ_ROOT_SLOT`.
 /// After rotating reserve keys with `pqCert`, use `pqSetModule` to install a module with the new signers.
 /// The module stores its nonce in a dedicated account storage slot.
@@ -56,20 +56,30 @@ contract ArcSlhPqModule {
     address public immutable SELF;
     /// @notice The SLH-DSA verifier, expected to be an `ArcDualPathSlhVerifier`.
     ISlhVerifier public immutable VERIFIER;
+    /// @notice Runtime code hash of the verifier at deployment.
+    bytes32 public immutable VERIFIER_CODEHASH;
     /// @notice The ERC-20 interface of USDC (6 decimals).
     address public immutable USDC;
     /// @notice keccak256 of the concatenated 32-byte signer keys (PK.seed || PK.root each).
     /// @dev Set by the constructor. Use `pqSetModule` to change the signers used by the account.
     bytes32 public immutable SIGNER_SET_HASH;
 
+    /// @param verifier Deployed SLH-DSA verifier whose runtime code is pinned. Delegation designations are rejected.
+    /// @param usdc Nonzero address of the ERC-20 USDC token.
     /// @param signers At least two public keys in strictly ascending order, hence pairwise distinct.
     constructor(ISlhVerifier verifier, address usdc, bytes32[] memory signers) {
-        if (address(verifier).code.length == 0 || usdc == NATIVE_USDC || signers.length < 2) revert BadConfig();
+        address verifierAddress = address(verifier);
+        bytes memory verifierCode = verifierAddress.code;
+        // EIP-7702 delegation designations begin with 0xef01.
+        if (verifierCode.length == 0 || bytes2(verifierCode) == 0xef01 || usdc == NATIVE_USDC || signers.length < 2) {
+            revert BadConfig();
+        }
         for (uint256 i = 1; i < signers.length; ++i) {
             if (signers[i - 1] >= signers[i]) revert BadConfig();
         }
         SELF = address(this);
         VERIFIER = verifier;
+        VERIFIER_CODEHASH = verifierAddress.codehash;
         USDC = usdc;
         SIGNER_SET_HASH = keccak256(abi.encodePacked(signers));
     }
@@ -165,8 +175,9 @@ contract ArcSlhPqModule {
         return bytes4(0);
     }
 
-    /// @dev A verifier that reverts has produced no verdict, which counts as "not verified".
+    /// @dev A changed verifier or a reverted call counts as "not verified".
     function _verify(bytes32 pk, bytes memory message, bytes memory sig) private view returns (bool) {
+        if (address(VERIFIER).codehash != VERIFIER_CODEHASH) return false;
         try VERIFIER.verifyPure(abi.encodePacked(pk), CONTEXT, message, sig) returns (bool valid) {
             return valid;
         } catch {

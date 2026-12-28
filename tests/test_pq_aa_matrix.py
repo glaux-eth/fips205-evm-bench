@@ -43,6 +43,16 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(q["gas_break_even_strict"], 5)
         self.assertLess(matrix.direct_gas(4), matrix.QUORUM_WORST)
         self.assertGreater(matrix.direct_gas(5), matrix.QUORUM_WORST)
+        median = q["using_kit_median"]
+        self.assertEqual(median["direct_execution_gas_per_signature"], 831_665)
+        self.assertEqual(median["direct_5_gas"], 4_807_805)
+        self.assertEqual(median["direct_9_gas"], 8_637_249)
+        self.assertEqual(Fraction(median["ratio_9_of_12_exact"]), Fraction(8_637_249, 4_915_856))
+        self.assertEqual(median["gas_break_even_strict"], 6)
+        self.assertLess(median["direct_5_gas"], matrix.QUORUM_WORST)
+        self.assertGreater(matrix.direct_gas(6, median["direct_execution_gas_per_signature"]), matrix.QUORUM_WORST)
+        for value in ("ACVP reference sample of 856,821", "4,933,585", "4,807,805", "1.757×", "`t* = 6`"):
+            self.assertIn(value, matrix.markdown(data))
         self.assertEqual(q["calldata_break_even_strict"], 14)
         for size in (q["wire_proof_bytes"], q["calldata_bytes"]):
             self.assertLess(13 * matrix.SIGNATURE_BYTES, size)
