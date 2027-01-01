@@ -15,7 +15,7 @@ On `openssl-message-32`, the [optional EVMHASH replay](evmhash-compact.md) measu
 
 ## Quorum comparison
 
-The [`pq-stark-prover v0.9.0`](https://github.com/glaux-eth/pq-stark-prover/releases/tag/v0.9.0) blinded cubic `Fp3` fixture (unchanged from `v0.5.1`) uses 2 approvals at capacity 16. Its figures were not re-run for the companion [`v1.2.0` release](https://github.com/glaux-eth/pq-stark-prover/releases/tag/v1.2.0). The 103,993 B wire proof produces 104,388 B of calldata and an estimated 104,504 B signed transaction. `QuorumRecursiveVerifier.verifyQuorumProof` costs 3,110,749 gas. `ZeroDkgQuorumController.execute` costs 3,224,648 gas including verification and the target call.
+The [`pq-stark-prover v0.9.0`](https://github.com/glaux-eth/pq-stark-prover/releases/tag/v0.9.0) blinded cubic `Fp3` fixture (unchanged from `v0.5.1`) uses 2 approvals at capacity 16. Its figures were not re-run for the companion [`v2.0.0` release](https://github.com/glaux-eth/pq-stark-prover/releases/tag/v2.0.0). The 103,993 B wire proof produces 104,388 B of calldata and an estimated 104,504 B signed transaction. `QuorumRecursiveVerifier.verifyQuorumProof` costs 3,110,749 gas. `ZeroDkgQuorumController.execute` costs 3,224,648 gas including verification and the target call.
 
 The fixture transaction costs 4,900,324 gas with 1,061 zero calldata bytes and a 2,800 gas refund. Pricing all calldata bytes as nonzero with no refund gives 4,915,856 gas, **29.3%** of the [EIP-7825 cap](https://eips.ethereum.org/EIPS/eip-7825) of 16,777,216 gas.
 
