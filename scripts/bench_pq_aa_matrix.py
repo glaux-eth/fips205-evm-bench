@@ -18,7 +18,7 @@ ZERO_BYTE_GAS = 4
 EIP_7825_CAP = 16_777_216
 BATCH_TOTAL = 4_899_342
 BATCH_SIZE = 128
-QUORUM_VERSION = "v1.2.0"
+QUORUM_VERSION = "v2.0.0"
 # Release the quorum figures below were measured at; change only after re-measuring.
 QUORUM_MEASURED_VERSION = "v0.9.0"
 QUORUM_VERIFY = 3_110_749
